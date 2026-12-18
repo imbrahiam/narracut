@@ -33,10 +33,19 @@ pyz = PYZ(a.pure)
 exe = EXE(pyz, a.scripts, [], exclude_binaries=True, name="Sona", console=False, icon=icon)
 coll = COLLECT(exe, a.binaries, a.datas, name="Sona")
 if sys.platform == "darwin":
+    import tomllib
+
+    with open(root / "pyproject.toml", "rb") as f:
+        version = tomllib.load(f)["project"]["version"]
     app = BUNDLE(
         coll,
         name="Sona.app",
         icon=icon,
         bundle_identifier="com.narracut.sona",
-        info_plist={"NSHighResolutionCapable": True, "NSMicrophoneUsageDescription": "Sona plays and analyses audio."},
+        info_plist={
+            "NSHighResolutionCapable": True,
+            "NSMicrophoneUsageDescription": "Sona plays and analyses audio.",
+            "CFBundleShortVersionString": version,
+            "CFBundleVersion": version,
+        },
     )
