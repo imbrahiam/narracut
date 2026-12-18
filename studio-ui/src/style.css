@@ -2238,3 +2238,22 @@ button[data-slot="button"][data-variant="ghost"] {
   min-width: 3.25rem;
   font-variant-numeric: tabular-nums;
 }
+
+.tools .gotoTime {
+  padding: 0;
+  background: none;
+  border: 0;
+  cursor: text;
+}
+.tools .goto {
+  width: 10.5rem;
+  font: inherit;
+  font-family: Geist, monospace;
+  font-size: 15px;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-row);
+  outline: none;
+  padding: 2px 8px;
+}

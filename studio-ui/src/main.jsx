@@ -73,6 +73,7 @@ import {
 } from "./review";
 import "./style.css";
 import { playhead, PlaybackTime } from "./Playhead";
+import { montageFrame, parseTime } from "./goto.js";
 import { ChatGPT } from "./ChatGPT";
 import { ModelPicker, modelLabel } from "./ModelPicker";
 import { ConnectionScreen } from "./Assistant";
@@ -288,6 +289,7 @@ function App({ bridge }) {
     [clip, setClip] = useState(null),
     [behavior, setBehavior] = useState("once"),
     [ab, setAb] = useState(() => localStorage.getItem("sona.ab") !== "0"),
+    [jumping, setJumping] = useState(false),
     [speed, setSpeed] = useState(() => Number(localStorage.getItem("sona.speed")) || 1),
     [hidden, focus] = useState(false),
     [precise, detail] = useState(false),
@@ -731,6 +733,20 @@ function App({ bridge }) {
   useEffect(() => {
     if (p && speed !== 1) cmd("speed", speed);
   }, [!!p]);
+  // Jump to a time in the version shown: crudo time, or montage time when Montaje is on.
+  function goTo(text) {
+    const seconds = parseTime(text);
+    if (seconds == null) return toast("Escribe un tiempo como 1:23:45, 83:10 o 83");
+    const f =
+      target === "edit"
+        ? montageFrame(p.spans, p.rate, seconds)
+        : Math.min(p.frames - 1, Math.round(seconds * p.rate));
+    setJumping(false);
+    fit(f, n);
+    setSel([f, f]);
+    place(f, Math.min(p.frames, f + n));
+    if (playing) start(target, f, behavior === "continuous" ? p.frames : f + n, ongoing());
+  }
   function toggleAb() {
     localStorage.setItem("sona.ab", ab ? "0" : "1");
     setAb(!ab);
@@ -871,6 +887,10 @@ function App({ bridge }) {
       if (k === "b") compare("edit");
       if (k === "v") toggleAb();
       if (k === "s") nextSpeed();
+      if (k === "g") {
+        e.preventDefault();
+        setJumping(true);
+      }
       if (k === "escape") reset();
       if (k === "[") cutAt(-1);
       if (k === "]") cutAt(1);
@@ -1190,10 +1210,31 @@ function App({ bridge }) {
                   </div>
                 </div>
                 <div className="tools">
-                  <PlaybackTime
-                    frame={file ? sel[0] : (pos ?? sel[0])}
-                    rate={p.rate}
-                  />
+                  {jumping ? (
+                    <input
+                      className="goto"
+                      autoFocus
+                      aria-label={target === "edit" ? "Ir a un tiempo del montaje" : "Ir a un tiempo del crudo"}
+                      placeholder={target === "edit" ? "Montaje 1:23:45" : "Crudo 1:23:45"}
+                      onKeyDown={(e) => {
+                        e.stopPropagation();
+                        if (e.key === "Enter") goTo(e.currentTarget.value);
+                        if (e.key === "Escape") setJumping(false);
+                      }}
+                      onBlur={() => setJumping(false)}
+                    />
+                  ) : (
+                    <button
+                      className="gotoTime"
+                      title="Ir a un minuto · G"
+                      onClick={() => setJumping(true)}
+                    >
+                      <PlaybackTime
+                        frame={file ? sel[0] : (pos ?? sel[0])}
+                        rate={p.rate}
+                      />
+                    </button>
+                  )}
                   <span> / {time(p.frames / p.rate)}</span>
                   <div className="push" />
                   <Icon
@@ -1619,6 +1660,7 @@ function App({ bridge }) {
                 <br />V · Al abrir una revisión, crudo y después montaje
                 <br />X / R · Cortar / recuperar
                 <br />F / Z · Ver todo / ampliar selección
+                <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
                 <br />↑ / ↓ · Cambiar fragmento
                 <br />
                 Intro · Confirmar / reabrir
