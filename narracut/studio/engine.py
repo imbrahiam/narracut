@@ -46,28 +46,13 @@ def duration(spans, t):
     return sum(max(0, min(y, t) - x) for x, y in spans)
 
 
-def source_at(spans, montage_frames, total):
-    """Source frame at a position measured in montage (kept) frames."""
-    if montage_frames <= 0:
-        return 0
-    left = montage_frames
-    for a, b in spans:
-        if left < b - a:
-            return a + left
-        left -= b - a
-    return total
+def territories(total, names):
+    """Divide the original raw audio into one equal portion per person.
 
-
-def territories(spans, total, names):
-    """Divide the montage, in montage time, into one equal portion per person.
-
-    Boundaries are recomputed from the live spans on every snapshot, so as cuts
-    change the montage's length each person's portion keeps meaning the same
-    fraction of what there is to work on — and always maps back to source frames
-    for the waveform."""
+    Fixed source-frame boundaries: editing never moves them, so nobody has to
+    chase a shifting limit, and equal stretches of the raw are near-equal work."""
     n = max(1, len(names))
-    length = duration(spans, total)
-    bounds = [source_at(spans, round(length * i / n), total) for i in range(n + 1)]
+    bounds = [round(total * i / n) for i in range(n + 1)]
     return [
         {"author": name, "a": bounds[i], "b": bounds[i + 1]}
         for i, name in enumerate(names)

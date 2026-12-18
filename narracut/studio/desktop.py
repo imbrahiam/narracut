@@ -186,12 +186,21 @@ class Bridge(QObject):
         elif self.presence["pos"] is not None and now - self.presence_at >= 10:
             self.flush_presence()  # heartbeat, so a paused line does not expire
         try:
-            peers = collab.read_presence(p.collab.folder, p.key, exclude=p.collab.author)
+            peers = collab.read_presence(
+                p.collab.folder,
+                p.key,
+                exclude=p.collab.author,
+                exclude_device=collab.device_name(),
+            )
         except OSError:
             return
-        shown = [(x["author"], x["pos"], x["playing"], tuple(x["sel"] or ())) for x in peers]
+        shown = [
+            (x["author"], x.get("device", ""), x["pos"], x["playing"], tuple(x["sel"] or ()))
+            for x in peers
+        ]
         current = [
-            (x["author"], x["pos"], x["playing"], tuple(x["sel"] or ())) for x in self.peers
+            (x["author"], x.get("device", ""), x["pos"], x["playing"], tuple(x["sel"] or ()))
+            for x in self.peers
         ]
         if shown != current:
             self.peers = peers
@@ -586,17 +595,18 @@ class Bridge(QObject):
         }
 
     def territories(self):
-        """One equal portion of the montage per collaborator. The roster is the
-        first-edit order from the shared logs, so portion 1 is the first half when
-        two people work; people only present (no change yet) follow by name, which
-        every machine computes the same way. Recomputed on every snapshot."""
+        """One equal portion of the raw audio per collaborator. The roster is the
+        first-edit order from the shared logs, so portion 1 is the first half of
+        the raw when two people work; people only present (no change yet) follow
+        by name, which every machine computes the same way. People are names, so
+        the same person on two devices (same network or not) is one portion."""
         p = self.p
         names = [row["name"] for row in p.collab.roster()]
         missing = sorted(({x["author"] for x in self.peers} | {p.collab.author}) - set(names))
         names += missing
         return [
             {**t, "mine": t["author"] == p.collab.author}
-            for t in divide_territories(p.spans, p.total, names)
+            for t in divide_territories(p.total, names)
         ]
 
     def peaks(self, l, r, w):
@@ -823,8 +833,8 @@ class Bridge(QObject):
                 guide.write_text(
                     "Cada persona escribe solo sus archivos <nombre>.jsonl (puntos de control:\n"
                     "cada corte se guarda y se confirma ahí antes de verse en pantalla; no los\n"
-                    "edites ni los borres, son el historial común) y <nombre>.presence.json\n"
-                    "(la línea de dónde está escuchando cada quien). Comparte la carpeta del\n"
+                    "edites ni los borres, son el historial común) y <nombre>.<equipo>.presence.json\n"
+                    "(la línea de dónde está escuchando cada quien, por equipo). Comparte la carpeta del\n"
                     "montaje completa, con el mismo nombre de carpeta en cada equipo (iCloud\n"
                     "Drive, Dropbox, Syncthing o una unidad de red); cada persona necesita su\n"
                     "copia del crudo con la misma huella. <nombre>.studio.json es solo la vista\n"

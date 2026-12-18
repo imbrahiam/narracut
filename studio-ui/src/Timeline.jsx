@@ -557,20 +557,24 @@ export function Timeline({
         <Cursor frame={pos ?? sel[0]} l={l} n={n} />
         {peers
           .filter((peer) => peer.pos >= l && peer.pos <= r)
-          .map((peer) => (
-            <div
-              key={peer.author}
-              className={"peerCursor" + (peer.playing ? " listening" : "")}
-              style={{ left: x(peer.pos) + "%", "--peer": peerColor(peer.author) }}
-              title={
-                peer.author +
-                (peer.playing ? " · escuchando · " : " · en ") +
-                time(peer.pos / p.rate, true)
-              }
-            >
-              <span>{peer.author}</span>
-            </div>
-          ))}
+          .map((peer) => {
+            const samePerson = peer.author === p.collab?.author;
+            const label = samePerson && peer.device ? `${peer.author} · ${peer.device}` : peer.author;
+            return (
+              <div
+                key={peer.author + "|" + (peer.device || "")}
+                className={"peerCursor" + (peer.playing ? " listening" : "")}
+                style={{ left: x(peer.pos) + "%", "--peer": peerColor(peer.author) }}
+                title={
+                  label +
+                  (peer.playing ? " · escuchando · " : " · en ") +
+                  time(peer.pos / p.rate, true)
+                }
+              >
+                <span>{label}</span>
+              </div>
+            );
+          })}
       </div>
       <div className="mini">
         <canvas

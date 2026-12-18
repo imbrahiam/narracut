@@ -86,27 +86,27 @@ class CollabTests(unittest.TestCase):
         self.assertEqual(collab.load(self.tmp, ana.key, ana.base)["checked"], luis.checked)
 
     def test_presence_lines_travel_and_expire(self):
-        collab.write_presence(self.folder, "María", "key-1", 12345, True, [12000, 13000])
-        collab.write_presence(self.folder, "Luis", "key-1", None, False)
-        collab.write_presence(self.folder, "Otra obra", "key-2", 999, True)
-        peers = collab.read_presence(self.folder, "key-1", exclude="Ana")
-        self.assertEqual(
-            peers,
-            [
-                {
-                    "author": "María",
-                    "pos": 12345,
-                    "playing": True,
-                    "sel": [12000, 13000],
-                    "time": peers[0]["time"],
-                }
-            ],
+        collab.write_presence(self.folder, "María", "key-1", 12345, True, [12000, 13000], device="Mac")
+        collab.write_presence(self.folder, "María", "key-1", 40000, False, device="Desktop")
+        collab.write_presence(self.folder, "Luis", "key-1", None, False, device="Desktop")
+        collab.write_presence(self.folder, "Otra obra", "key-2", 999, True, device="Mac")
+        peers = collab.read_presence(
+            self.folder, "key-1", exclude="María", exclude_device="Mac"
         )
+        # The same person on another device is still visible, device and all.
+        self.assertEqual(
+            [(p["author"], p["device"], p["pos"]) for p in peers],
+            [("María", "Desktop", 40000)],
+        )
+        everyone = collab.read_presence(self.folder, "key-1", exclude="Ana")
+        self.assertEqual([p["device"] for p in everyone], ["Desktop", "Mac"])
         stale = collab.read_presence(
-            self.folder, "key-1", exclude="Ana", now=peers[0]["time"] + 31
+            self.folder, "key-1", exclude="Ana", now=everyone[0]["time"] + 31
         )
         self.assertEqual(stale, [])
-        self.assertEqual(collab.presence_path(self.folder, "María").name, "María.presence.json")
+        self.assertEqual(
+            collab.presence_path(self.folder, "María", "Mac").name, "María.Mac.presence.json"
+        )
 
     def test_kept_between_matches_the_whole_list_sum(self):
         spans = [(0, 100), (300, 700), (900, 48000)]
@@ -163,16 +163,16 @@ class BridgeCollab(unittest.TestCase):
         self.assertEqual(b.p.spans, [(0, 100), (200, 1000), (2000, 48000)])
         zones = b.state()["collab"]["territories"]
         self.assertEqual([z["author"] for z in zones], ["Ana", "Luis"])
-        # Half of the 46,900 kept frames, mapped back to source frames.
-        self.assertEqual((zones[0]["a"], zones[0]["b"], zones[0]["mine"]), (0, 24550, True))
-        self.assertEqual((zones[1]["a"], zones[1]["b"], zones[1]["mine"]), (24550, 48000, False))
+        # Half of the raw audio, fixed in source frames.
+        self.assertEqual((zones[0]["a"], zones[0]["b"], zones[0]["mine"]), (0, 24000, True))
+        self.assertEqual((zones[1]["a"], zones[1]["b"], zones[1]["mine"]), (24000, 48000, False))
         history = b.collaboration(["history"])
         self.assertEqual([c["author"] for c in history["changes"]], ["Luis", "Ana"])
         b.collaboration(["revert", history["changes"][0]["id"]])
         self.assertEqual(b.p.spans, [(0, 100), (200, 48000)])
-        # The boundary follows the montage as the edit changes its length.
+        # Editing does not move the raw-audio boundary.
         zones = b.state()["collab"]["territories"]
-        self.assertEqual(zones[0]["b"], 24050)
+        self.assertEqual(zones[0]["b"], 24000)
         self.assertTrue(b.state()["undo"] is False)  # Ana has no own edit to undo yet
         # Reopening finds this person's view of the shared folder.
         self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")

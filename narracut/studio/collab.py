@@ -335,18 +335,27 @@ PRESENCE_SUFFIX = ".presence.json"
 PRESENCE_MAX_AGE = 30  # seconds without a heartbeat before a listening line goes away
 
 
-def presence_path(folder, author):
-    return Path(folder) / f"{slug(author)}{PRESENCE_SUFFIX}"
+def device_name():
+    """This machine's name. Presence is per device: the same person continuing on
+    a desktop publishes from there without overwriting the Mac's file, and the
+    territory split counts people (author names), never machines or addresses."""
+    return machine_name()
 
 
-def write_presence(folder, author, key, pos, playing, sel=()):
-    """Publish where this person is listening. Only the owner writes their file: the
-    sync never sees two writers on one file, and the temp-and-replace write means a
-    reader mid-sync never sees half a line."""
+def presence_path(folder, author, device=None):
+    return Path(folder) / f"{slug(author)}.{slug(device or device_name())}{PRESENCE_SUFFIX}"
+
+
+def write_presence(folder, author, key, pos, playing, sel=(), device=None):
+    """Publish where this person is listening, from this device. Only this device
+    writes its file: the sync never sees two writers on one file, and the
+    temp-and-replace write means a reader mid-sync never sees half a line."""
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
+    device = device or device_name()
     data = {
         "author": author,
+        "device": device,
         "key": key,
         "pos": pos,
         "playing": bool(playing),
@@ -355,12 +364,14 @@ def write_presence(folder, author, key, pos, playing, sel=()):
     }
     with NamedTemporaryFile("w", dir=folder, delete=False, encoding="utf-8") as f:
         json.dump(data, f, ensure_ascii=False)
-    os.replace(f.name, presence_path(folder, author))
+    os.replace(f.name, presence_path(folder, author, device))
     return data
 
 
-def read_presence(folder, key, exclude=None, max_age=PRESENCE_MAX_AGE, now=None):
-    """Fresh listening lines of the other collaborators, oldest name first."""
+def read_presence(folder, key, exclude=None, exclude_device=None, max_age=PRESENCE_MAX_AGE, now=None):
+    """Fresh listening lines of other devices, name first. Excluding by author and
+    device hides only this machine's own line: the same person's other device
+    still shows, so he can see where he left off."""
     now = time.time() if now is None else now
     out = []
     for path in sorted(Path(folder).glob(f"*{PRESENCE_SUFFIX}")):
@@ -369,9 +380,10 @@ def read_presence(folder, key, exclude=None, max_age=PRESENCE_MAX_AGE, now=None)
             author, pos, stamp = data["author"], data["pos"], data["time"]
         except (OSError, ValueError, KeyError, TypeError):
             continue
+        device = data.get("device") or ""
         if (
             data.get("key") != key
-            or author == exclude
+            or (author == exclude and (exclude_device is None or device == exclude_device))
             or pos is None
             or type(pos) is not int
             or now - stamp > max_age
@@ -381,6 +393,7 @@ def read_presence(folder, key, exclude=None, max_age=PRESENCE_MAX_AGE, now=None)
         out.append(
             {
                 "author": author,
+                "device": device,
                 "pos": pos,
                 "playing": bool(data.get("playing")),
                 "sel": sel if isinstance(sel, list) and len(sel) == 2 else None,
