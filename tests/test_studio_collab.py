@@ -108,6 +108,15 @@ class CollabTests(unittest.TestCase):
             collab.presence_path(self.folder, "María", "Mac").name, "María.Mac.presence.json"
         )
 
+    def test_roster_counts_only_humans_for_the_split(self):
+        ana = self.person("Ana")
+        ana.change(1000, 2000, False)
+        machine = collab.Log(self.folder, "Astra", ana.key)
+        machine.append([["keep", 5000, 6000, False]], "Astra cortó")
+        luis = self.person("Luis")
+        luis.merge()
+        self.assertEqual([r["name"] for r in luis.collab.roster()], ["Ana"])
+
     def test_kept_between_matches_the_whole_list_sum(self):
         spans = [(0, 100), (300, 700), (900, 48000)]
         for a, b in [(0, 48000), (50, 350), (100, 300), (699, 901), (48000, 48000), (200, 200)]:

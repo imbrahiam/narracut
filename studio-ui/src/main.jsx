@@ -292,7 +292,7 @@ function App({ bridge }) {
     [jumping, setJumping] = useState(false),
     [jumpParts, setJumpParts] = useState(["0", "0", "0", "000"]),
     [speed, setSpeed] = useState(() => Number(localStorage.getItem("sona.speed")) || 1),
-    [hidden, focus] = useState(false),
+    [hidden, focus] = useState(true),
     [precise, detail] = useState(false),
     [format, formatAs] = useState("mp3"),
     [part, selectionOnly] = useState(false),
@@ -520,10 +520,15 @@ function App({ bridge }) {
     report(0);
     if (!data) return;
     source.current = data.key;
-    const first = data.items.find((i) => i.status === "human");
-    filter("human");
+    // Open on what is ready to hear through in order (Listos, then Astra's
+    // resolved), not on what is still to review; the pane starts collapsed.
+    const ready =
+      data.items.find((i) => i.status === "done") ||
+      data.items.find((i) => i.status === "auto");
+    const first = ready || data.items.find((i) => i.status === "human");
+    filter(first ? first.status : "human");
 
-    focus(!data.items.length);
+    focus(true);
     const resumeAt = data.resume;
     if (resumeAt != null && resumeAt > 0 && resumeAt < data.frames) {
       // Back where listening last stopped, in this project.

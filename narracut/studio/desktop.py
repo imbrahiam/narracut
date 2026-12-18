@@ -625,7 +625,12 @@ class Bridge(QObject):
         the same person on two devices (same network or not) is one portion."""
         p = self.p
         names = [row["name"] for row in p.collab.roster()]
-        missing = sorted(({x["author"] for x in self.peers} | {p.collab.author}) - set(names))
+        humans = {x["author"] for x in self.peers} | {p.collab.author}
+        missing = sorted(
+            name
+            for name in humans - set(names)
+            if name.strip().lower() not in ("astra", "sona")
+        )
         names += missing
         return [
             {**t, "mine": t["author"] == p.collab.author}

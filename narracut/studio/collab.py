@@ -318,9 +318,13 @@ class Log:
 
     def roster(self):
         """Everyone who has edited, in the order they first did — the same list on
-        every machine, so territory number i means the same person everywhere."""
+        every machine, so territory number i means the same person everywhere.
+        Only humans get a territory: a machine author's changes (should one ever
+        appear in a log) travel like anyone's but never take a share."""
         out, order = {}, []
         for c in self.ordered():
+            if c["author"].strip().lower() in ("astra", "sona"):
+                continue
             p = out.setdefault(
                 c["author"], {"name": c["author"], "changes": 0, "time": 0, "first": c["time"]}
             )
