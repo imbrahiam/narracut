@@ -175,6 +175,11 @@ class BridgeCollab(unittest.TestCase):
         self.assertEqual(zones[0]["b"], 24000)
         self.assertTrue(b.state()["undo"] is False)  # Ana has no own edit to undo yet
         # Reopening finds this person's view of the shared folder.
+        # The last listening frame is remembered with the project meta.
+        b.meta = tmp / "meta.json"
+        b.remember_resume(41000, force=True)
+        self.assertEqual(json.loads(b.meta.read_text())["resume"], 41000)
+        self.assertEqual(b.state()["resume"], 41000)
         self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")
         again = desktop.join(Project(root, session=desktop.own_session(root)))
         self.assertEqual(again.spans, b.p.spans)

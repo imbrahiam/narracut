@@ -125,6 +125,8 @@ class Bridge(QObject):
         self.presence = {"pos": None, "playing": False, "sel": [0, 0]}
         self.presence_dirty = False
         self.presence_at = 0.0
+        self.resume = None  # last listening frame of this project, restored on open
+        self.resume_at = 0.0
         self.peers = []
         self.learn_lock = threading.Lock()
         self.learn_again = False
@@ -143,12 +145,28 @@ class Bridge(QObject):
     def notify_scheme(self, scheme):
         self.send("appearance", scheme.name.lower())
 
+    def remember_resume(self, pos, force=False):
+        """Last listening frame of this project, saved (throttled) with its meta so
+        reopening the project puts the cursor back where listening stopped."""
+        if self.p is None or type(pos) is not int or not 0 <= pos <= self.p.total:
+            return
+        self.resume = pos
+        now = time.time()
+        if (force or now - self.resume_at >= 5) and getattr(self, "meta", None) is not None:
+            self.resume_at = now
+            try:
+                self.persist()
+            except OSError:
+                pass
+
     def set_presence(self, pos="keep", playing=None, sel=None, force=False):
         """Where this person is listening, for the others' lines. Writes are throttled
         (a synced folder feels every one); state changes and pauses go out at once.
         pos=None clears the line (leaving the project); omit it to keep the place."""
         if pos != "keep":
             self.presence["pos"] = pos
+            if pos is not None:
+                self.remember_resume(pos)
         if playing is not None:
             self.presence["playing"] = playing
         if sel is not None:
@@ -292,6 +310,8 @@ class Bridge(QObject):
         if self.worker:
             raise ValueError("Espera a que termine el proceso actual.")
         self.stop()
+        if self.presence["pos"] is not None:
+            self.remember_resume(self.presence["pos"], force=True)
         self.set_presence(pos=None, playing=False, force=True)
         self.peers = []
         self.send("presence", [])
@@ -437,6 +457,9 @@ class Bridge(QObject):
         self.failure = ""
         self.meta = astra.HOME / "projects" / (p.key + ".json")
         data = read(self.meta) if self.meta.exists() else {}
+        saved = data.get("resume")
+        self.resume = saved if type(saved) is int and 0 <= saved <= p.total else None
+        self.resume_at = 0.0
         self.auto = data.get("auto", False)
         self.awaiting = False
         self.use_chatgpt = data.get("chatgpt", False)
@@ -492,15 +515,14 @@ class Bridge(QObject):
     def persist(self):
         self.meta.parent.mkdir(parents=True, exist_ok=True)
         temp = self.meta.with_suffix(".tmp")
-        temp.write_text(
-            json.dumps(
-                {
-                    "exports": list(map(str, self.exports)),
-                    "auto": self.auto,
-                    "chatgpt": self.use_chatgpt,
-                }
-            )
-        )
+        data = {
+            "exports": list(map(str, self.exports)),
+            "auto": self.auto,
+            "chatgpt": self.use_chatgpt,
+        }
+        if self.resume is not None:
+            data["resume"] = self.resume
+        temp.write_text(json.dumps(data))
         temp.replace(self.meta)
 
     def state(self):
@@ -568,6 +590,7 @@ class Bridge(QObject):
             "path": str(p.file),
             "saved": p.file.exists(),
             "rate": p.rate,
+            "resume": self.resume,
             "frames": p.total,
             "duration": duration(p.spans, p.total),
             "items": items,

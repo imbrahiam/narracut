@@ -73,7 +73,7 @@ import {
 } from "./review";
 import "./style.css";
 import { playhead, PlaybackTime } from "./Playhead";
-import { montageFrame, parseTime } from "./goto.js";
+import { joinTime, montageFrame, parseTime, splitTime } from "./goto.js";
 import { ChatGPT } from "./ChatGPT";
 import { ModelPicker, modelLabel } from "./ModelPicker";
 import { ConnectionScreen } from "./Assistant";
@@ -290,6 +290,7 @@ function App({ bridge }) {
     [behavior, setBehavior] = useState("once"),
     [ab, setAb] = useState(() => localStorage.getItem("sona.ab") !== "0"),
     [jumping, setJumping] = useState(false),
+    [jumpParts, setJumpParts] = useState(["0", "0", "0", "000"]),
     [speed, setSpeed] = useState(() => Number(localStorage.getItem("sona.speed")) || 1),
     [hidden, focus] = useState(false),
     [precise, detail] = useState(false),
@@ -523,7 +524,16 @@ function App({ bridge }) {
     filter("human");
 
     focus(!data.items.length);
-    if (first) choose(first, data, 8 * data.rate);
+    const resumeAt = data.resume;
+    if (resumeAt != null && resumeAt > 0 && resumeAt < data.frames) {
+      // Back where listening last stopped, in this project.
+      const w = Math.min(data.frames, 8 * data.rate);
+      const a = clamp(Math.round(resumeAt - w / 2), 0, data.frames - w);
+      setView([a, a + w]);
+      setSel([resumeAt, resumeAt]);
+      seek(resumeAt);
+      pauseAt.current = [resumeAt, Math.min(data.frames, resumeAt + w)];
+    } else if (first) choose(first, data, 8 * data.rate);
     else {
       setView([0, data.frames]);
       setSel([0, 0]);
@@ -737,6 +747,16 @@ function App({ bridge }) {
   useEffect(() => {
     if (p && speed !== 1) cmd("speed", speed);
   }, [!!p]);
+  // Opening go-to seeds each unit field with the current time, so only the unit
+  // that changes needs typing.
+  useEffect(() => {
+    if (!jumping || !p) return;
+    setJumpParts(
+      splitTime(pos ?? sel[0], p.rate).map((v, i) =>
+        String(v).padStart(i === 3 ? 3 : 2, "0"),
+      ),
+    );
+  }, [jumping]);
   // Tell collaborators where I am listening. While playing, at most every 1.5 s;
   // any pause or cursor/selection move goes out at once. Backend throttles again.
   useEffect(() => {
@@ -752,6 +772,9 @@ function App({ bridge }) {
   function goTo(text) {
     const seconds = parseTime(text);
     if (seconds == null) return toast("Escribe un tiempo como 1:23:45, 83:10 o 83");
+    goToSeconds(seconds);
+  }
+  function goToSeconds(seconds) {
     const f =
       target === "edit"
         ? montageFrame(p.spans, p.rate, seconds)
@@ -1248,18 +1271,47 @@ function App({ bridge }) {
                 </div>
                 <div className="tools">
                   {jumping ? (
-                    <input
-                      className="goto"
-                      autoFocus
-                      aria-label={target === "edit" ? "Ir a un tiempo del montaje" : "Ir a un tiempo del crudo"}
-                      placeholder={target === "edit" ? "Montaje 1:23:45" : "Crudo 1:23:45"}
+                    <span
+                      className="gotoParts"
+                      aria-label={
+                        target === "edit"
+                          ? "Ir a un tiempo del montaje"
+                          : "Ir a un tiempo del crudo"
+                      }
                       onKeyDown={(e) => {
                         e.stopPropagation();
-                        if (e.key === "Enter") goTo(e.currentTarget.value);
+                        if (e.key === "Enter") {
+                          setJumping(false);
+                          goToSeconds(joinTime(jumpParts));
+                        }
                         if (e.key === "Escape") setJumping(false);
                       }}
-                      onBlur={() => setJumping(false)}
-                    />
+                      onBlur={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget))
+                          setJumping(false);
+                      }}
+                    >
+                      {jumpParts.map((v, i) => (
+                        <React.Fragment key={i}>
+                          {i === 3 ? "." : i > 0 ? ":" : null}
+                          <input
+                            name={["h", "m", "s", "ms"][i]}
+                            aria-label={["Horas", "Minutos", "Segundos", "Milisegundos"][i]}
+                            inputMode="numeric"
+                            autoFocus={i === 0}
+                            value={v}
+                            onFocus={(e) => e.target.select()}
+                            onChange={(e) => {
+                              const next = jumpParts.slice();
+                              next[i] = e.target.value
+                                .replace(/\D/g, "")
+                                .slice(0, i === 3 ? 3 : 4);
+                              setJumpParts(next);
+                            }}
+                          />
+                        </React.Fragment>
+                      ))}
+                    </span>
                   ) : (
                     <button
                       className="gotoTime"

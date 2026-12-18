@@ -2313,3 +2313,35 @@ button[data-slot="button"][data-variant="ghost"] {
   outline: none;
   padding: 2px 8px;
 }
+/* Go-to-time: one field per unit, so only the unit that changes needs typing. */
+.tools .gotoParts {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 1px;
+  font-family: Geist, monospace;
+  font-size: 15px;
+  font-variant-numeric: tabular-nums;
+  color: var(--ink);
+  background: var(--panel);
+  border: 1px solid var(--primary);
+  border-radius: var(--radius-row);
+  padding: 2px 8px;
+}
+.tools .gotoParts input {
+  width: 2ch;
+  padding: 0;
+  border: 0;
+  outline: none;
+  background: none;
+  font: inherit;
+  color: inherit;
+  text-align: center;
+}
+.tools .gotoParts input[name="ms"] {
+  width: 3ch;
+  text-align: left;
+}
+.tools .gotoParts input:focus {
+  background: var(--tint);
+  border-radius: 3px;
+}

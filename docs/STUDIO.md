@@ -87,6 +87,8 @@ Arrastra cualquiera de los bordes ámbar para ampliar o acortar un descarte. Esc
 
 En cada revisión con resultado, Astra indica su criterio. Si recomienda cortar o recuperar y el intervalo completo es compatible con el montaje y está visible, el botón de acción aplica esa acción y completa la revisión. Mantener confirma el estado actual. En marcas puntuales o ambiguas, delimita el audio manualmente. Cambiar el montaje solo invalida escuchas afectadas.
 
+Pulsa el tiempo de la izquierda o **G** para ir a un tiempo: se abre con un campo por unidad —horas, minutos, segundos y milisegundos— ya rellenos con la posición actual, así que basta cambiar la unidad que quieras y pulsar Intro. Al reabrir un proyecto, el cursor vuelve al punto donde la escucha se detuvo la última vez.
+
 Espacio reproduce y pausa. Desliza dos dedos de lado a lado para recorrer la pista o arriba y abajo para ajustar el zoom alrededor del puntero. Pellizcar con dos dedos amplía más rápido. Con ratón, usa la rueda para ampliar y Mayús + rueda para desplazarte. Usa F para ver toda la obra, doble clic para centrar ocho segundos, Z para ampliar la selección y la miniatura para desplazarte. Las banderas saltan a las prioridades. Los iconos de panel pliegan los proyectos a la izquierda y las revisiones a la derecha. Pulsa el criterio de Astra para plegar su explicación.
 
 Arrastra en la onda para seleccionar. X corta y R restaura. Pulsa + en la franja ámbar para recuperar un intervalo completo o − para volver a cortarlo. Los corchetes recorren los cortes. El control de ajustes permite indicar muestras exactas. Cmd/Ctrl+Z deshace y Cmd/Ctrl+Mayús+Z rehace.
