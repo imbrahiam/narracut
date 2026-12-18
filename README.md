@@ -30,7 +30,7 @@ Para evaluar tomas desde el WAV con los modelos locales instalados, usa `work/as
 Descarga la versión de tu equipo en la página de *Releases* del repositorio:
 
 - `Sona-macos-arm64.zip` para Mac con Apple Silicon. Descomprime, mueve `Sona.app` a Aplicaciones y la primera vez ábrela con clic derecho → Abrir, porque la app no está firmada por Apple.
-- `Sona-windows-x64.zip` para Windows en Intel o AMD y `Sona-windows-arm64.zip` para Windows en ARM. Descomprime y abre `Sona\Sona.exe`; si SmartScreen avisa, elige «Más información» → «Ejecutar de todos modos».
+- `Sona-windows-x64.zip` para Windows en Intel o AMD y `Sona-windows-arm64.zip` para Windows en ARM (es la app x64, probada en ARM, que Windows ejecuta con su emulación integrada, porque Qt no publica su motor web para Windows ARM). Descomprime y abre `Sona\Sona.exe`; si SmartScreen avisa, elige «Más información» → «Ejecutar de todos modos».
 
 Para ejecutarla desde el código, clona el repositorio, instala [uv](https://docs.astral.sh/uv/) y abre `Sona.app` (Mac) o `Sona.cmd` (Windows), o ejecuta `uv run --locked --extra studio python -m narracut.studio.desktop`. Para compartir un montaje con otra persona consulta [Colaborar](docs/STUDIO.md).
 

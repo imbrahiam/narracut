@@ -1,7 +1,7 @@
 """Optional native reduction for zoomed waveform windows."""
 
 import ctypes
-import platform
+import sysconfig
 import sys
 from pathlib import Path
 
@@ -12,7 +12,7 @@ def load_native():
     name = {"darwin": "peaks.dylib", "win32": "peaks.dll"}.get(sys.platform)
     if not name:
         return None
-    if sys.platform == "win32" and platform.machine().upper() == "ARM64":
+    if sysconfig.get_platform() == "win-arm64":  # the process, not the machine (x64 runs emulated on ARM)
         name = "peaks-arm64.dll"
     try:
         fn = ctypes.CDLL(str(Path(__file__).with_name("native") / name)).sona_peaks

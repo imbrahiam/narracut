@@ -20,14 +20,18 @@ jobs:
         include:
           - runner: windows-latest
             arch: x64
+            python: "3.12"
+          # Qt ships no WebEngine for Windows on ARM (its win_arm64 wheel is empty),
+          # so ARM gets the x64 app, built and smoke-tested on ARM under emulation.
           - runner: windows-11-arm
             arch: arm64
+            python: cpython-3.12-windows-x86_64-none
     runs-on: ${{ matrix.runner }}
     steps:
       - uses: actions/checkout@v4
       - uses: astral-sh/setup-uv@v6
       - name: Install
-        run: uv sync --locked --extra studio --python 3.12
+        run: uv sync --locked --extra studio --python ${{ matrix.python }}
       - name: Check from source
         run: uv run --locked --extra studio python -c "import platform, sys; print(sys.version, platform.machine()); import narracut.studio.desktop as d; from narracut.studio import peaks; print('native', peaks._native is not None)"
       - name: Build
