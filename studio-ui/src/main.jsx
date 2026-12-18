@@ -1353,6 +1353,7 @@ function App({ bridge }) {
                   pos={file ? null : pos}
                   review={item}
                   peers={file ? [] : peers}
+                  territories={file ? [] : p.collab?.territories || []}
                 />
                 <div className="brief">
                   <div className="heading">

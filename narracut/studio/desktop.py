@@ -33,6 +33,7 @@ from .__main__ import LABELS, Job, play
 from .acoustic import scan
 from .assistant import Assistant
 from .engine import Project, duration, export, fragments, read
+from .engine import territories as divide_territories
 from .overview import Indexer, envelope
 from .peaks import reduce_peaks
 
@@ -576,12 +577,27 @@ class Bridge(QObject):
                 "author": p.collab.author,
                 "people": p.collab.people(),
                 "folder": str(p.collab.folder),
+                "territories": self.territories(),
             }
             if p.collab
             else None,
             "author": collab.author_name(),
             "manual": p.manual,
         }
+
+    def territories(self):
+        """One equal portion of the montage per collaborator. The roster is the
+        first-edit order from the shared logs, so portion 1 is the first half when
+        two people work; people only present (no change yet) follow by name, which
+        every machine computes the same way. Recomputed on every snapshot."""
+        p = self.p
+        names = [row["name"] for row in p.collab.roster()]
+        missing = sorted(({x["author"] for x in self.peers} | {p.collab.author}) - set(names))
+        names += missing
+        return [
+            {**t, "mine": t["author"] == p.collab.author}
+            for t in divide_territories(p.spans, p.total, names)
+        ]
 
     def peaks(self, l, r, w):
         if r - l <= self.p.rate * 16:

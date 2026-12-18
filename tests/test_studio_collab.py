@@ -161,10 +161,18 @@ class BridgeCollab(unittest.TestCase):
         luis.change(1000, 2000, False)
         b.merge_remote()
         self.assertEqual(b.p.spans, [(0, 100), (200, 1000), (2000, 48000)])
+        zones = b.state()["collab"]["territories"]
+        self.assertEqual([z["author"] for z in zones], ["Ana", "Luis"])
+        # Half of the 46,900 kept frames, mapped back to source frames.
+        self.assertEqual((zones[0]["a"], zones[0]["b"], zones[0]["mine"]), (0, 24550, True))
+        self.assertEqual((zones[1]["a"], zones[1]["b"], zones[1]["mine"]), (24550, 48000, False))
         history = b.collaboration(["history"])
         self.assertEqual([c["author"] for c in history["changes"]], ["Luis", "Ana"])
         b.collaboration(["revert", history["changes"][0]["id"]])
         self.assertEqual(b.p.spans, [(0, 100), (200, 48000)])
+        # The boundary follows the montage as the edit changes its length.
+        zones = b.state()["collab"]["territories"]
+        self.assertEqual(zones[0]["b"], 24050)
         self.assertTrue(b.state()["undo"] is False)  # Ana has no own edit to undo yet
         # Reopening finds this person's view of the shared folder.
         self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")

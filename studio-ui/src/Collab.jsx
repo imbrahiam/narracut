@@ -2,6 +2,11 @@ import React, { useEffect, useState } from "react";
 import { RotateCcw, History, TriangleAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
 
+function stamp(frame, rate) {
+  const s = Math.round((frame || 0) / rate);
+  return `${Math.floor(s / 60)}:${String(s % 60).padStart(2, "0")}`;
+}
+
 function ago(seconds) {
   const s = Math.max(0, Date.now() / 1000 - seconds);
   if (s < 60) return "ahora";
@@ -60,14 +65,20 @@ export function Collab({ p, cmd, adopt }) {
   return (
     <div className="collab">
       <div className="people">
-        {shared.people.map((person) => (
-          <span key={person.name} className={person.name === shared.author ? "me" : ""}>
-            {person.name}
-            <small>
-              {person.changes} cambios · {ago(person.time)}
-            </small>
-          </span>
-        ))}
+        {shared.people.map((person) => {
+          const zone = shared.territories?.find((t) => t.author === person.name);
+          return (
+            <span key={person.name} className={person.name === shared.author ? "me" : ""}>
+              {person.name}
+              <small>
+                {person.changes} cambios · {ago(person.time)}
+                {zone && shared.territories.length > 1
+                  ? ` · ${zone.mine ? "tu" : "su"} parte ${stamp(zone.a, p.rate)}–${stamp(zone.b, p.rate)}`
+                  : ""}
+              </small>
+            </span>
+          );
+        })}
       </div>
       {history?.conflicts > 0 && (
         <p className="explain warn">

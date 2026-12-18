@@ -100,6 +100,7 @@ export function Timeline({
   overview,
   openItem,
   peers = [],
+  territories = [],
 }) {
   const ref = useRef(),
     mini = useRef(),
@@ -529,6 +530,30 @@ export function Timeline({
               />
             ),
         )}
+        {territories.length > 1 &&
+          territories.map((t) => {
+            const left = Math.max(0, x(t.a)),
+              pct = Math.min(100, x(t.b)) - left;
+            if (pct <= 0) return null;
+            return (
+              <div
+                key={t.author}
+                aria-hidden="true"
+                className={"territory" + (t.mine ? " mine" : "")}
+                style={{
+                  left: left + "%",
+                  width: pct + "%",
+                  "--peer": peerColor(t.author),
+                }}
+              >
+                {pct * width >= 12000 && (
+                  <span>
+                    {t.mine ? "Tú" : t.author} · {time(t.a / p.rate)}–{time(t.b / p.rate)}
+                  </span>
+                )}
+              </div>
+            );
+          })}
         <Cursor frame={pos ?? sel[0]} l={l} n={n} />
         {peers
           .filter((peer) => peer.pos >= l && peer.pos <= r)

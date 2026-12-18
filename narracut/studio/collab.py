@@ -316,6 +316,20 @@ class Log:
             p["time"] = max(p["time"], c["time"])
         return sorted(out.values(), key=lambda p: -p["time"])
 
+    def roster(self):
+        """Everyone who has edited, in the order they first did — the same list on
+        every machine, so territory number i means the same person everywhere."""
+        out, order = {}, []
+        for c in self.ordered():
+            p = out.setdefault(
+                c["author"], {"name": c["author"], "changes": 0, "time": 0, "first": c["time"]}
+            )
+            if p["changes"] == 0:
+                order.append(c["author"])
+            p["changes"] += 1
+            p["time"] = max(p["time"], c["time"])
+        return [out[name] for name in order]
+
 
 PRESENCE_SUFFIX = ".presence.json"
 PRESENCE_MAX_AGE = 30  # seconds without a heartbeat before a listening line goes away

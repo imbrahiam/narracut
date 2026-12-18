@@ -59,6 +59,8 @@ Cada corte termina con su línea ya escrita y confirmada en disco (`fsync`) en t
 
 Mientras colaboras, Sona publica dónde estás escuchando en tu `<nombre>.presence.json` y la onda dibuja la línea de cada compañero en su color, con su nombre; si está reproduciendo, la línea se mueve con él. Al salir del proyecto la línea se borra.
 
+Además, el montaje se reparte en partes iguales entre quienes colaboran, en el orden de su primer cambio: con dos personas, la primera mitad del montaje es de la primera y la segunda mitad de la segunda (con tres, tercios). La onda sombrea cada parte con su dueño y su rango de tiempos, y tu parte se marca como tuya. Los límites se calculan sobre la duración actual del montaje y se recalculan con cada edición que llega o haces, así que siempre corresponden al tiempo presente de la obra: si cortas audio de tu mitad, tu parte se acorta por el final en tiempo de montaje y el borde con la siguiente parte se mueve en el crudo. Es una guía de reparto, no un bloqueo: cada quien puede editar cualquier parte, y las líneas de escucha muestran en cuál está trabajando cada uno.
+
 ### Preparar otro equipo (o darle las instrucciones a su agente)
 
 La carpeta del montaje conserva el mismo nombre en todos los equipos y se comparte entera; la ruta completa puede diferir. La identidad del proyecto no depende de la ruta ni del nombre de la carpeta, sino de la huella del crudo, el plan y la cola, así que dos copias con el mismo contenido son el mismo proyecto.
