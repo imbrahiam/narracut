@@ -46,13 +46,15 @@ def duration(spans, t):
     return sum(max(0, min(y, t) - x) for x, y in spans)
 
 
-def territories(total, names):
-    """Divide the original raw audio into one equal portion per person.
-
-    Fixed source-frame boundaries: editing never moves them, so nobody has to
-    chase a shifting limit, and equal stretches of the raw are near-equal work."""
+def territories(total, names, start=0):
+    """Divide what is left of the raw audio, from `start` to the end, into one
+    equal portion per person. `start` is the furthest point anyone has covered —
+    the end of the last confirmed fragment or the furthest listening position —
+    so the first slice begins where the work actually stands, and editing itself
+    never moves a boundary."""
     n = max(1, len(names))
-    bounds = [round(total * i / n) for i in range(n + 1)]
+    start = max(0, min(total, start))
+    bounds = [start + round((total - start) * i / n) for i in range(n + 1)]
     return [
         {"author": name, "a": bounds[i], "b": bounds[i + 1]}
         for i, name in enumerate(names)

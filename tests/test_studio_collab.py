@@ -189,6 +189,10 @@ class BridgeCollab(unittest.TestCase):
         b.remember_resume(41000, force=True)
         self.assertEqual(json.loads(b.meta.read_text())["resume"], 41000)
         self.assertEqual(b.state()["resume"], 41000)
+        # What is left from there is re-split: first slice is Ana's.
+        zones = b.state()["collab"]["territories"]
+        self.assertEqual((zones[0]["a"], zones[0]["b"]), (41000, 44500))
+        self.assertEqual((zones[1]["a"], zones[1]["b"]), (44500, 48000))
         self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")
         again = desktop.join(Project(root, session=desktop.own_session(root)))
         self.assertEqual(again.spans, b.p.spans)

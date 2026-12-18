@@ -618,11 +618,13 @@ class Bridge(QObject):
         }
 
     def territories(self):
-        """One equal portion of the raw audio per collaborator. The roster is the
-        first-edit order from the shared logs, so portion 1 is the first half of
-        the raw when two people work; people only present (no change yet) follow
-        by name, which every machine computes the same way. People are names, so
-        the same person on two devices (same network or not) is one portion."""
+        """One equal portion of what is left of the raw audio per collaborator,
+        starting at the furthest point anyone has covered: the end of the last
+        confirmed fragment, this machine's resume position, or a collaborator's
+        listening line, whichever is furthest. The roster is the first-edit order
+        from the shared logs, so the first slice after that point is the first
+        person's; people only present follow by name. People are names, so the
+        same person on two devices (same network or not) is one portion."""
         p = self.p
         names = [row["name"] for row in p.collab.roster()]
         humans = {x["author"] for x in self.peers} | {p.collab.author}
@@ -632,9 +634,15 @@ class Bridge(QObject):
             if name.strip().lower() not in ("astra", "sona")
         )
         names += missing
+        frontier = self.resume or 0
+        for peer in self.peers:
+            frontier = max(frontier, peer["pos"])
+        for i, (_, b, *_) in enumerate(p.queue):
+            if str(i) in p.checked:
+                frontier = max(frontier, b)
         return [
             {**t, "mine": t["author"] == p.collab.author}
-            for t in divide_territories(p.total, names)
+            for t in divide_territories(p.total, names, start=frontier)
         ]
 
     def peaks(self, l, r, w):
