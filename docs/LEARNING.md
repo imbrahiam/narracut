@@ -466,10 +466,12 @@ PY=work/asr-lab/env/bin/python; D=work/learning/labels-05; OUT=work/learning/obr
   --model "$D/model-01h2" --verifier "$D/model-02h2" --boundary-model "$D/model-03h2" \
   --blend-threshold 0.65 --render cascade
 .venv/bin/python -m narracut.studio.prepare "$OUT" --breaths work/learning/labels-06/respiraciones.json
-.venv/bin/python -m narracut.studio.finalize "$OUT"
+.venv/bin/python -m narracut.studio.finalize "$OUT" --wait 30
 ```
 
 `finalize` cierra el montaje sin una persona: Astra escucha cada aviso y se aplican sus cortes y recuperaciones exactos, salvo los de certeza baja. Después vuelve a escuchar lo que cambió, hasta tres veces. Un revisor de texto lee lo que queda en el montaje, sabiendo que es la voz de un resumen de anime para YouTube, y marca frases incompletas, repetidas, falsos comienzos y mensajes al editor. Cada marca se escucha con su nota y se corrige igual. Nunca toca audio que una persona confirmó. El informe queda en `cierre.json`, con los avisos que siguen abiertos, que suelen ser detalles de una sílaba o una consonante para la escucha humana final.
+
+`finalize` edita como el colaborador «Astra» en `colaboracion/`, así que se puede abrir el montaje en Sona y seguir editando mientras trabaja: los cambios de cada uno se combinan y lo que una persona confirma no se toca. Si Astra se queda sin cuota, guarda lo escuchado, marca `cierre.json` como `pausado` y sale con código 75; con `--wait 30` reintenta cada 30 minutos y sigue donde quedó. Las respuestas del revisor de trama quedan en `trama/` para no repetirlas.
 
 `prepare` deja la cola junto al borrador, escribe `palabras.json` para los cortes exactos y corta las respiraciones seguras desde una copia de 16 kHz. Después se abre `$OUT` en Sona con la revisión automática activada. En una hora de Ejecutor, la cadena con la cascada tardó 7 min, con un pico de 3,5 GB, igual que en 6 min de audio, y `prepare` 3 s. Quedaron 60 avisos. Las dos rondas de escucha de Sona tardaron 2 min: Astra resolvió 36, 14 de ellos con su propio corte, y dejó 24 para una persona. Son modelos entrenados con Ejecutor, así que la proporción es optimista para otra sesión.
 

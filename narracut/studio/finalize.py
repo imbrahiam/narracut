@@ -19,6 +19,7 @@ pendientes.csv are kept with a .antes suffix when the story review adds reviews.
 
 import argparse
 import csv
+import hashlib
 import json
 import shutil
 import threading
@@ -26,7 +27,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import astra, triage
+from . import astra, collab, triage
 from .engine import Project
 
 STORY_WORDS = 320  # words per story chunk
@@ -46,6 +47,22 @@ STORY = (
     '"nota":"frase breve en español"}]} con los índices de las palabras del montaje afectadas; '
     'lista vacía si todo está bien. Transcripción del montaje, [índice] palabra:\n'
 )
+
+
+AUTHOR = "Astra"
+PAUSED = 75  # exit code: Astra ran out of quota; run again later to resume
+
+
+class Paused(Exception):
+    """Astra stopped answering (quota or outage). Heard items stay cached."""
+
+
+def share(root, p):
+    """Edit as the collaborator "Astra", so people can keep editing in Sona meanwhile."""
+    folder = root / collab.FOLDER
+    folder.mkdir(exist_ok=True)
+    p.attach(collab.Log(folder, AUTHOR, p.key))
+    return p
 
 
 def listen_all(p, indices, workers, log):
@@ -102,14 +119,22 @@ def story(p, log, ask=None, workers=4):
     step = STORY_WORDS - STORY_OVERLAP
     chunks = [heard[s:s + STORY_WORDS] for s in range(0, max(1, len(heard) - STORY_OVERLAP), step)]
 
+    cache = Path(p.origin) / "trama"
+    cache.mkdir(exist_ok=True)
+
     def review(chunk):
         text = " ".join(f"[{k}] {w[2]}" for k, w in enumerate(chunk))
+        saved = cache / (hashlib.sha256((STORY + text).encode()).hexdigest()[:24] + ".json")
+        if saved.exists():
+            return chunk, json.loads(saved.read_text(encoding="utf-8"))
         for attempt in range(3):
             try:
-                return chunk, ask(STORY + text)
+                answer = ask(STORY + text)
+                saved.write_text(json.dumps(answer, ensure_ascii=False), encoding="utf-8")
+                return chunk, answer
             except (OSError, ValueError) as exc:
                 if isinstance(exc, astra.Unavailable) or attempt == 2:
-                    raise
+                    raise Paused(f"revisión de trama: {exc}") from exc
                 time.sleep(2 ** (attempt + 1))
 
     edge = STORY_OVERLAP // 2
@@ -161,17 +186,31 @@ def add_reviews(root, p, problems):
 
 def run(project, rounds=3, workers=3, use_story=True, log=print):
     root = Path(project)
-    p = Project(root)
+    p = share(root, Project(root))
     if not triage.words(p):
         raise ValueError("Falta palabras.json: prepara el montaje con narracut.studio.prepare.")
     report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": []}
+    try:
+        p = passes(root, p, report, rounds, workers, use_story, log)
+        report["status"] = "listo"
+    except Paused as exc:
+        report["status"] = "pausado"
+        report["paused"] = str(exc)
+        log(f"pausado: {exc}. Lo escuchado queda guardado; vuelve a ejecutar para seguir.")
+    return close(root, p, report, log)
 
+
+def passes(root, p, report, rounds, workers, use_story, log):
     def rounds_of(p, label):
         for n in range(rounds):
             todo = [i for i in range(len(p.queue)) if str(i) not in p.checked and not triage.cached(p, i)]
             if not todo:
                 break
             errors = listen_all(p, todo, workers, log)
+            left = [i for i in todo if not triage.cached(p, i)]
+            if errors and left:
+                raise Paused(f"{len(left)} avisos sin escuchar ({errors[-1][1]})")
+            p.merge()  # what people changed in Sona meanwhile, confirmations included
             applied = accept(p, rounds)
             log(f"{label} {n + 1}: {len(applied)} avisos editados")
             report["rounds"].append({"stage": label, "listened": len(todo), "errors": len(errors),
@@ -187,6 +226,11 @@ def run(project, rounds=3, workers=3, use_story=True, log=print):
         if problems:
             p = add_reviews(root, p, problems)
             p = rounds_of(p, "validación final")
+    return p
+
+
+def close(root, p, report, log):
+    p.merge()
     final = triage.results(p)
     left = [
         {"index": i, "a": round(p.queue[i][0] / p.rate, 2), "accion": r and r["accion"],
@@ -210,7 +254,7 @@ def run(project, rounds=3, workers=3, use_story=True, log=print):
         except ValueError:
             pass
     out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
-    log(f"listo: {report['resolved']} resueltos, {len(left)} abiertos, montaje de {report['montage_seconds']} s")
+    log(f"{report['status']}: {report['resolved']} resueltos, {len(left)} abiertos, montaje de {report['montage_seconds']} s")
     return report
 
 
@@ -220,6 +264,15 @@ if __name__ == "__main__":
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--no-story", action="store_true")
+    ap.add_argument("--wait", type=int, metavar="MINUTOS",
+                    help="si Astra se queda sin cuota, reintentar cada MINUTOS hasta terminar")
     args = ap.parse_args()
-    run(args.project, args.rounds, args.workers, not args.no_story,
-        log=lambda m: print(time.strftime("%H:%M:%S"), m, flush=True))
+    say = lambda m: print(time.strftime("%H:%M:%S"), m, flush=True)  # noqa: E731
+    while True:
+        done = run(args.project, args.rounds, args.workers, not args.no_story, log=say)
+        if done["status"] == "listo":
+            break
+        if not args.wait:
+            raise SystemExit(PAUSED)
+        say(f"reintento en {args.wait} min")
+        time.sleep(args.wait * 60)

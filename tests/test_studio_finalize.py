@@ -52,6 +52,35 @@ class FinalizeTests(unittest.TestCase):
         self.assertEqual(report["story"][0]["nota"], "incompleta · falta el final")
         self.assertTrue((self.root / "cierre.json").exists())
 
+    def test_pauses_without_quota_and_resumes(self):
+        def broke(*_):
+            raise ValueError("Astra no disponible (HTTP 429).")
+
+        with patch.object(triage.astra, "request", side_effect=broke), \
+                patch.object(finalize.triage.time, "sleep", lambda *_: None):
+            report = finalize.run(self.root, workers=1, log=lambda m: None)
+        self.assertEqual(report["status"], "pausado")
+        self.assertEqual(Project(self.root).astra, {})
+        with patch.object(triage.astra, "request", return_value=KEEP), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            report = finalize.run(self.root, workers=1, log=lambda m: None)
+        self.assertEqual(report["status"], "listo")
+        self.assertEqual(len(json.loads((self.root / "cierre.json").read_text())["previous"]), 1)
+
+    def test_people_keep_editing_while_astra_works(self):
+        from narracut.studio import collab
+
+        finalize.share(self.root, Project(self.root))  # Astra opened the shared log
+        person = Project(self.root)
+        person.attach(collab.Log(self.root / collab.FOLDER, "Brahiam", person.key))
+        person.change(100000, 120000, False)
+        with patch.object(triage.astra, "request", return_value=KEEP), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            finalize.run(self.root, workers=1, log=lambda m: None)
+        person.merge()
+        self.assertIn((0, 100000), person.spans)
+        self.assertNotIn((0, 160000), person.spans)
+
     def test_montage_words_follow_the_cuts(self):
         p = Project(self.root)
         p.change(0, 40000, False)
