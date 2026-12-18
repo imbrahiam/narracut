@@ -29,7 +29,7 @@ NAME = Path.home() / ".narracut" / "studio" / "autor.json"
 
 
 def machine_name():
-    """This computer's name, the no-questions default author when none was saved."""
+    """This computer's name: it tells devices apart for presence, never people."""
     host = socket.gethostname().split(".")[0].strip()
     try:
         return clean(host)
@@ -41,7 +41,12 @@ def author_name():
     try:
         return json.loads(NAME.read_text(encoding="utf-8"))["name"]
     except (OSError, ValueError, KeyError):
-        return machine_name()
+        # The account name, not the computer's: the same person on a second
+        # machine must not become a second collaborator (save_name fixes it).
+        try:
+            return clean(getpass.getuser())
+        except ValueError:
+            return machine_name()
 
 
 def save_name(name):
@@ -333,6 +338,30 @@ class Log:
             p["changes"] += 1
             p["time"] = max(p["time"], c["time"])
         return [out[name] for name in order]
+
+
+SPLIT = "reparto.json"
+
+
+def read_split(folder):
+    """The agreed split of the raw audio, the same file on every machine:
+    {"start": frame, "people": [names in order]}. None if nobody fixed one."""
+    try:
+        data = json.loads((Path(folder) / SPLIT).read_text(encoding="utf-8"))
+        start, people = int(data.get("start", 0)), [clean(n) for n in data["people"]]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return {"start": max(0, start), "people": people} if people else None
+
+
+def write_split(folder, start, people):
+    """Fix who takes which part: from `start` to the end, in equal slices, in this order."""
+    data = {"start": int(start), "people": [clean(n) for n in people]}
+    path = Path(folder) / SPLIT
+    tmp = path.with_suffix(".tmp")
+    tmp.write_text(json.dumps(data, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(tmp, path)
+    return data
 
 
 PRESENCE_SUFFIX = ".presence.json"

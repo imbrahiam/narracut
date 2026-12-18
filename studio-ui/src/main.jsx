@@ -538,6 +538,10 @@ function App({ bridge }) {
       setSel([resumeAt, resumeAt]);
       seek(resumeAt);
       pauseAt.current = [resumeAt, Math.min(data.frames, resumeAt + w)];
+      // Select the fragment there, so opening the list does not jump back to the first.
+      const tabItems = data.items.filter((i) => i.status === (first?.status || "human"));
+      const near = tabItems.find((i) => i.b >= resumeAt) || tabItems[tabItems.length - 1];
+      if (near) pick(near.id);
     } else if (first) choose(first, data, 8 * data.rate);
     else {
       setView([0, data.frames]);
@@ -631,7 +635,8 @@ function App({ bridge }) {
     else if (item?.status !== tab) pick(null);
   }, [p?.items, tab]);
   useEffect(() => {
-    active.current?.scrollIntoView({ block: "nearest" });
+    // A folded pane sits off screen: scrolling to its row would drag the editor sideways.
+    if (!hidden) active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [id, tab, hidden]);
   useEffect(() => {
     if (

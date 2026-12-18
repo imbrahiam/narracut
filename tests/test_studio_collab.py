@@ -194,14 +194,20 @@ class BridgeCollab(unittest.TestCase):
         b.remember_resume(41000, force=True)
         self.assertEqual(json.loads(b.meta.read_text())["resume"], 41000)
         self.assertEqual(b.state()["resume"], 41000)
-        # What is left from there is re-split: first slice is Ana's.
+        # Listening, even far ahead, never moves a boundary.
         zones = b.state()["collab"]["territories"]
-        self.assertEqual((zones[0]["a"], zones[0]["b"]), (41000, 44500))
-        self.assertEqual((zones[1]["a"], zones[1]["b"]), (44500, 48000))
-        # Listening back at an earlier fragment does not pull coverage backwards.
+        self.assertEqual((zones[0]["a"], zones[0]["b"]), (0, 24000))
         b.remember_resume(100, force=True)
         self.assertEqual(json.loads(b.meta.read_text())["covered"], 41000)
-        self.assertEqual(b.state()["collab"]["territories"][0]["a"], 41000)
+        # An agreed split in the shared folder wins, the same on every machine.
+        collab.write_split(root / collab.FOLDER, 8000, ["Ana", "Luis"])
+        zones = b.state()["collab"]["territories"]
+        self.assertEqual([(z["author"], z["a"], z["b"]) for z in zones],
+                         [("Ana", 8000, 28000), ("Luis", 28000, 48000)])
+        luis_desktop = collab.Log(root / collab.FOLDER, "Luis Desktop", b.p.key)
+        luis_desktop.append([], "otro equipo")
+        b.merge_remote()
+        self.assertEqual(len(b.state()["collab"]["territories"]), 2)  # no third slice
         self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")
         again = desktop.join(Project(root, session=desktop.own_session(root)))
         self.assertEqual(again.spans, b.p.spans)

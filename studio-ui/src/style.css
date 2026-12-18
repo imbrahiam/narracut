@@ -222,6 +222,7 @@ main {
   display: flex;
   flex: 1;
   min-height: 0;
+  overflow: clip; /* the folded review pane lives past the edge; nothing may scroll to it */
 }
 aside {
   display: flex;
@@ -644,7 +645,7 @@ h1 {
   white-space: nowrap;
   color: var(--ink);
   opacity: 0.72;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 .territory.mine span {
@@ -662,7 +663,7 @@ h1 {
   color: #fff;
   border-radius: 6px;
   padding: 2px 7px;
-  font-size: 11px;
+  font-size: 13px;
   font-weight: 600;
 }
 /* The exact audio Astra asked to cut (striped) or already cut on its own (dashed). */

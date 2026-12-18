@@ -644,31 +644,23 @@ class Bridge(QObject):
         }
 
     def territories(self):
-        """One equal portion of what is left of the raw audio per collaborator,
-        starting at the furthest point anyone has covered: the end of the last
-        confirmed fragment, this machine's resume position, or a collaborator's
-        listening line, whichever is furthest. The roster is the first-edit order
-        from the shared logs, so the first slice after that point is the first
-        person's; people only present follow by name. People are names, so the
-        same person on two devices (same network or not) is one portion."""
+        """Equal slices of the raw audio, never of the montage, so editing never moves
+        a boundary. When the shared folder holds reparto.json, its start and people
+        decide, identical on every machine: listening, confirming or a new device
+        changes nothing. Without it, the whole raw is split among the humans in
+        first-edit order (people are names, so one person on two devices is one)."""
         p = self.p
-        names = [row["name"] for row in p.collab.roster()]
-        humans = {x["author"] for x in self.peers} | {p.collab.author}
-        missing = sorted(
-            name
-            for name in humans - set(names)
-            if name.strip().lower() not in ("astra", "sona")
-        )
-        names += missing
-        frontier = max(self.covered or 0, self.resume or 0)
-        for peer in self.peers:
-            frontier = max(frontier, peer["pos"])
-        for i, (_, b, *_) in enumerate(p.queue):
-            if str(i) in p.checked:
-                frontier = max(frontier, b)
+        split = collab.read_split(p.collab.folder)
+        if split:
+            names, start = split["people"], split["start"]
+        else:
+            names = [row["name"] for row in p.collab.roster()]
+            if p.collab.author not in names and p.collab.author.strip().lower() not in ("astra", "sona"):
+                names.append(p.collab.author)
+            start = 0
         return [
             {**t, "mine": t["author"] == p.collab.author}
-            for t in divide_territories(p.total, names, start=frontier)
+            for t in divide_territories(p.total, names, start=start)
         ]
 
     def peaks(self, l, r, w):
@@ -1532,14 +1524,13 @@ def replace_previous(view):
 
 
 def app_icon():
-    """Packaged builds carry the icon next to the UI; a checkout uses Sona.app's."""
+    """The window icon, or None on a Mac app bundle: there the Dock already shows the
+    bundle's .icns, sized with the system margin, and a runtime icon would replace it."""
     if sys.platform == "darwin":
-        bundled = (
-            Path(__file__).resolve().parents[2] / "Sona.app/Contents/Resources/Sona.icns"
-        )
-        if bundled.exists():
-            return bundled
-        return Path(__file__).parent / "ui" / "sona.png"
+        if getattr(sys, "frozen", False):
+            return None
+        bundled = Path(__file__).resolve().parents[2] / "Sona.app/Contents/Resources/Sona.icns"
+        return bundled if bundled.exists() else None
     return Path(__file__).parent / "ui" / "sona.ico"
 
 
@@ -1553,7 +1544,9 @@ def main():
         sys.exit(0 if ui.exists() else 1)
     app = QApplication(sys.argv)
     app.setApplicationDisplayName("Sona")
-    app.setWindowIcon(QIcon(str(app_icon())))
+    icon = app_icon()
+    if icon is not None:
+        app.setWindowIcon(QIcon(str(icon)))
     view = window()
     if not replace_previous(view):
         sys.exit(0)
