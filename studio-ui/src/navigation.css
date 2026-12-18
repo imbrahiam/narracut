@@ -1,0 +1,107 @@
+/* Only the native macOS titlebar needs space for its window controls. */
+:root:not(.mac) .library nav .railTools {
+  padding-left: 3px;
+}
+.library nav .navItem {
+  height: 34px;
+  line-height: 20px;
+  font-size: 13.5px;
+  font-weight: 430;
+  letter-spacing: -0.12px;
+}
+.library nav .navItem svg {
+  width: 16px;
+  height: 16px;
+}
+.library nav .railSearchAction kbd {
+  margin-left: auto;
+  color: var(--muted);
+  font:
+    12px/18px Inter,
+    sans-serif;
+  letter-spacing: 0;
+}
+.library nav h2 {
+  font-size: 12px;
+  font-weight: 500;
+  padding-block: 18px 6px;
+}
+.library nav .recentRow .navItem {
+  font-weight: 400;
+  gap: 9px;
+}
+.library nav .recentRow small {
+  font-variant-numeric: tabular-nums;
+  min-width: 20px;
+  text-align: right;
+}
+.library nav .recentRow .forget {
+  top: 2px;
+}
+.library nav .recentRow .forget svg {
+  width: 14px;
+  height: 14px;
+}
+:root[data-keyboard] .library nav .recentRow button:focus-visible {
+  outline-offset: -2px;
+}
+.commands[data-slot="dialog-content"] {
+  padding: 8px;
+  gap: 6px;
+  grid-template-columns: minmax(0, 1fr);
+  border-radius: 18px;
+}
+.commands .commandInput {
+  margin: 0;
+  background: transparent;
+  padding: 6px 9px 11px 12px;
+  border-radius: 0;
+  border-bottom: 1px solid var(--divider);
+}
+.commands .commandInput input {
+  font:
+    400 14px/24px Inter,
+    sans-serif;
+  letter-spacing: -0.12px;
+  padding: 0;
+}
+.commands .commandInput input::placeholder {
+  color: var(--muted);
+  opacity: 1;
+}
+.commands .commandInput button {
+  color: var(--muted);
+  border: 1px solid var(--line);
+  font-size: 11.5px;
+  line-height: 18px;
+  padding: 2px 7px;
+}
+.commands .commandList button {
+  padding-inline: 12px;
+  font:
+    400 13.5px/20px Inter,
+    sans-serif;
+  letter-spacing: -0.12px;
+}
+.commands .commandList small {
+  max-width: 36%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.commands .commandList .enterHint {
+  width: 14px;
+  height: 14px;
+  visibility: hidden;
+}
+.commands .commandList .chosen .enterHint {
+  visibility: visible;
+}
+.commands .commandEmpty {
+  padding: 14px 12px 20px;
+  text-align: center;
+  color: var(--muted);
+  font-size: 13px;
+}

@@ -1,0 +1,246 @@
+{
+  "title": "Jungle Juice",
+  "medium": "manhwa",
+  "source": "https://www.webtoons.com/en/action/jungle-juice/list?title_no=2480",
+  "episode_url": "https://www.webtoons.com/en/action/jungle-juice/episode-{n}/viewer?title_no=2480&episode_no={n}",
+  "identity": [
+    [
+      "jungle juice",
+      "juego de la selva"
+    ],
+    [
+      "suchan",
+      "su chan",
+      "sushan",
+      "suchan jang"
+    ],
+    [
+      "alas de insecto",
+      "insectos humanoides"
+    ],
+    [
+      "libelula",
+      "liberula"
+    ],
+    [
+      "insecticida"
+    ]
+  ],
+  "names": [
+    {
+      "canonical": "Suchan Jang",
+      "variants": [
+        "zhang zhang",
+        "chang chang",
+        "su chan",
+        "sushan",
+        "su zhang"
+      ],
+      "role": "protagonista universitario con alas de libélula"
+    }
+  ],
+  "scenes": [
+    [
+      1,
+      [
+        "insecto realmente gigante",
+        "insecto gigante"
+      ],
+      [
+        "universidad",
+        "universitario"
+      ],
+      [
+        "celular",
+        "video"
+      ]
+    ],
+    [
+      2,
+      [
+        "mantis"
+      ],
+      [
+        "experimento"
+      ],
+      [
+        "presa"
+      ]
+    ],
+    [
+      4,
+      [
+        "libelulas",
+        "libelula"
+      ],
+      [
+        "lentes",
+        "ojos"
+      ],
+      [
+        "perdera de vista",
+        "perder de la",
+        "punetazo"
+      ]
+    ],
+    [
+      7,
+      [
+        "profesor"
+      ],
+      [
+        "sierra",
+        "motosierra"
+      ],
+      [
+        "morir",
+        "muerto",
+        "expulsado"
+      ]
+    ],
+    [
+      9,
+      [
+        "mantis religiosa"
+      ],
+      [
+        "enemigo natural"
+      ],
+      [
+        "imposible de derrotar"
+      ]
+    ],
+    [
+      10,
+      [
+        "motocierra",
+        "motosierra"
+      ],
+      [
+        "profesor"
+      ],
+      [
+        "partir en pedazos"
+      ]
+    ],
+    [
+      12,
+      [
+        "cuatro miembros"
+      ],
+      [
+        "murio",
+        "muerto"
+      ],
+      [
+        "operacion",
+        "combate"
+      ]
+    ],
+    [
+      20,
+      [
+        "dibujos"
+      ],
+      [
+        "mayores"
+      ],
+      [
+        "carmen"
+      ]
+    ],
+    [
+      21,
+      [
+        "depredador natural"
+      ],
+      [
+        "heroe"
+      ],
+      [
+        "pequena",
+        "nina"
+      ]
+    ],
+    [
+      22,
+      [
+        "gafas de laboratorio"
+      ],
+      [
+        "carmen"
+      ],
+      [
+        "alas"
+      ]
+    ],
+    [
+      28,
+      [
+        "despertaron"
+      ],
+      [
+        "misma"
+      ],
+      [
+        "cama"
+      ],
+      [
+        "huijin",
+        "hui jin"
+      ],
+      [
+        "explicarle",
+        "interroga",
+        "interroca"
+      ]
+    ],
+    [
+      29,
+      [
+        "gafas",
+        "lentes",
+        "anteojos"
+      ],
+      [
+        "especiales",
+        "especial"
+      ],
+      [
+        "fabricar",
+        "hacer",
+        "crear",
+        "construir"
+      ]
+    ],
+    [
+      30,
+      [
+        "grupos de dos",
+        "parejas"
+      ],
+      [
+        "equipos"
+      ],
+      [
+        "insecto mas fuerte"
+      ]
+    ],
+    [
+      30,
+      [
+        "hilos de seda",
+        "hilos de ceda"
+      ],
+      [
+        "inmovilizada"
+      ],
+      [
+        "pierna",
+        "piernas",
+        "piernen",
+        "pesada"
+      ]
+    ]
+  ]
+}

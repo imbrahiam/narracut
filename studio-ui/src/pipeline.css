@@ -1,0 +1,175 @@
+.processAnchor {
+  display: flex;
+  flex: none;
+}
+.processToggle,
+.processTitle,
+.processStep > div:first-child,
+.pauseProcess {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+.processToggle,
+.processTitle button,
+.pauseProcess {
+  color: var(--sub);
+  border-radius: 20px;
+  justify-content: center;
+  font-size: 12px;
+  height: 30px;
+  min-width: 30px;
+}
+.processToggle:hover,
+.processToggle[aria-expanded="true"],
+.pauseProcess:hover,
+.processTitle button:hover {
+  background: var(--hover);
+  color: var(--ink);
+}
+.processToggle.working {
+  background: var(--tint);
+  color: var(--primary);
+  gap: 6px;
+  padding: 0 9px;
+  height: 26px;
+}
+.processToggle small,
+.processTitle small,
+.processStep small {
+  font: 400 11px Inter;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+.processToggle span {
+  max-width: 144px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.processPanel {
+  width: min(352px, 90vw);
+  color: var(--ink);
+  padding: 12px 16px 14px;
+  background: var(--panel);
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: 0 12px 48px #0003;
+  animation: appear 120ms ease-out;
+  cursor: default;
+}
+.processAnchor .processPanel {
+  position: fixed;
+  right: 16px;
+  top: 48px;
+  z-index: 30;
+}
+.processTitle {
+  font-size: 15px;
+  font-weight: 550;
+  letter-spacing: -0.3px;
+  margin-bottom: 6px;
+}
+.processTitle small {
+  color: var(--muted);
+  letter-spacing: 0;
+}
+.processTitle button {
+  display: grid;
+  place-items: center;
+  margin-left: auto;
+  margin-right: -5px;
+}
+.processBody {
+  max-height: 55vh;
+  overflow: auto;
+}
+.processStep {
+  padding: 9px 1px;
+  font-size: 13px;
+}
+.processStep svg,
+.processToggle svg,
+.pauseProcess svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+}
+.processStep small {
+  margin-left: auto;
+  color: var(--muted);
+}
+.processStep.done,
+.processStep.waiting,
+.processStep.paused {
+  color: var(--sub);
+}
+.processStep.waiting {
+  color: var(--muted);
+}
+.processStep.done svg {
+  color: var(--success);
+}
+.processStep.running svg,
+.processStep.running small,
+.processTitle > svg {
+  color: var(--primary);
+}
+.processToggle.attention,
+.processStep:is(.error, .stale) svg,
+.processStep p {
+  color: var(--cut);
+}
+.processStep p,
+.phaseCounts {
+  font-size: 12px;
+  margin: 6px 0 0 24px;
+  overflow-wrap: anywhere;
+}
+.phaseCounts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 3px 12px;
+  color: var(--sub);
+  font-size: 11px;
+}
+.phaseCounts:empty {
+  display: none;
+}
+.meter {
+  height: 3px;
+  overflow: hidden;
+  background: var(--line);
+  border-radius: 4px;
+  margin: 9px 0 0 24px;
+}
+.meter i {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: var(--primary);
+  transition: width 0.18s ease-out;
+}
+.indeterminate {
+  animation: processSeek 1.3s ease-in-out infinite alternate;
+}
+@keyframes processSeek {
+  to {
+    transform: translateX(212%);
+  }
+}
+.pauseProcess {
+  margin: 10px auto 0;
+  padding: 0 14px;
+  border: 1px solid var(--line);
+}
+@media (max-width: 1250px) {
+  .processToggle.working span {
+    max-width: 85px;
+  }
+}
+@media (max-width: 980px) {
+  .processToggle.working span {
+    display: none;
+  }
+}

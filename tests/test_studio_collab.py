@@ -1,0 +1,142 @@
+import json
+import tempfile
+import unittest
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+
+from narracut.studio import collab
+from narracut.studio.engine import Project
+
+
+class CollabTests(unittest.TestCase):
+    def setUp(self):
+        self.tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.path = self.tmp / "voz.wav"
+        sf.write(self.path, np.zeros(48000), 48000)
+        self.folder = self.tmp / collab.FOLDER
+
+    def person(self, name):
+        p = Project(self.path)
+        p.attach(collab.Log(self.folder, name, p.key))
+        return p
+
+    def test_two_people_converge_and_see_each_other(self):
+        ana, luis = self.person("Ana"), self.person("Luis")
+        ana.change(1000, 2000, False)
+        got = luis.merge()
+        self.assertEqual([c["author"] for c in got], ["Ana"])
+        self.assertEqual(luis.spans, [(0, 1000), (2000, 48000)])
+        self.assertIn("Cortó", got[0]["label"])
+        # Overlapping edits made without seeing each other's: both end up identical.
+        ana.change(5000, 6000, False)
+        luis.change(5500, 7000, False)
+        luis.change(5500, 5800, True)
+        ana.merge(), luis.merge()
+        self.assertEqual(ana.state(), luis.state())
+        self.assertTrue(ana.collab.conflicts())
+        self.assertTrue((self.folder / "Ana.jsonl").exists() and (self.folder / "Luis.jsonl").exists())
+        self.assertFalse((self.tmp / "voz.wav.studio.json").exists())
+
+    def test_undo_reverts_only_your_own_change_and_redo_brings_it_back(self):
+        ana, luis = self.person("Ana"), self.person("Luis")
+        ana.change(1000, 2000, False)
+        luis.merge()
+        luis.change(3000, 4000, False)
+        ana.merge()
+        luis.history(True)
+        ana.merge()
+        self.assertEqual(ana.spans, [(0, 1000), (2000, 48000)])
+        luis.history(False)
+        ana.merge()
+        self.assertEqual(ana.spans, [(0, 1000), (2000, 3000), (4000, 48000)])
+        self.assertEqual(ana.state(), luis.state())
+
+    def test_going_back_to_a_version_is_itself_undoable(self):
+        ana = self.person("Ana")
+        ana.change(1000, 2000, False)
+        first = ana.collab.ordered()[-1]["id"]
+        ana.change(3000, 4000, False)
+        ana.change(0, 48000, None, index=None)
+        ana.restore(first)
+        self.assertEqual(ana.spans, [(0, 1000), (2000, 48000)])
+        ana.history(True)
+        self.assertEqual(ana.spans, [(0, 1000), (2000, 3000), (4000, 48000)])
+        self.assertEqual(len(ana.collab.changes), 4)  # nothing is ever deleted
+
+    def test_existing_edits_open_the_history_and_bad_lines_are_skipped(self):
+        p = Project(self.path)
+        p.change(100, 200, False)
+        p.attach(collab.Log(self.folder, "Ana", p.key))
+        self.assertEqual(p.collab.ordered()[0]["label"], "Estado inicial")
+        (self.folder / "Otro.jsonl").write_text('{"id": "x", "key": "otra", "ops": []}\n{"id": "y"')
+        luis = self.person("Luis")
+        self.assertEqual(luis.spans, [(0, 100), (200, 48000)])
+        self.assertEqual(luis.collab.skipped, 1)  # the unfinished line waits for its sync
+
+    def test_review_confirmation_and_astra_cuts_travel(self):
+        ana, luis = self.person("Ana"), self.person("Luis")
+        ana.queue = luis.queue = [(1000, 2000, "duda", "x")]
+        ana.cut_many([(1200, 1300)], index=0, machine=True)
+        ana.change(1000, 2000, index=0)
+        luis.merge()
+        self.assertEqual(luis.astra, {"0": [(1200, 1300)]})
+        self.assertEqual(luis.checked["0"][2], "Revisado")
+        self.assertEqual(collab.load(self.tmp, ana.key, ana.base)["checked"], luis.checked)
+
+    def test_names_are_safe_file_names(self):
+        self.assertEqual(collab.slug(collab.clean(" María José ")), "María_José")
+        with self.assertRaises(ValueError):
+            collab.clean("../")
+
+
+if __name__ == "__main__":
+    unittest.main()
+
+
+class BridgeCollab(unittest.TestCase):
+    def test_enable_merge_and_history_through_the_app(self):
+        try:
+            from narracut.studio import desktop
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("PySide6", "sounddevice"):
+                raise
+            self.skipTest("requires studio extra")
+        from unittest.mock import patch
+
+        from narracut.studio import memory, triage
+        from narracut.studio.engine import source_revision, verified_digest
+
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(memory, "HOME", tmp / "memory"))
+        self.enterContext(patch.object(triage, "ROOT", tmp / "triage"))
+        self.enterContext(patch.object(collab, "NAME", tmp / "autor.json"))
+        root = tmp / "obra"
+        (root / "draft").mkdir(parents=True)
+        source = tmp / "crudo.wav"
+        sf.write(source, np.zeros(48000), 48000)
+        sha = verified_digest(source, source_revision(source))
+        (root / "draft" / "raw.json").write_text(json.dumps({"source": str(source), "source_sha256": sha, "frames": 48000}))
+        (root / "draft" / "plan.json").write_text(json.dumps({"source_sha256": sha, "spans": [[0, 48000]]}))
+        b = desktop.Bridge(None)
+        b.p = Project(root)
+        b.reviews = []
+        b.change(["cut", 100, 200])
+        b.collaboration(["enable", "Ana"])
+        self.assertEqual(b.state()["collab"]["author"], "Ana")
+        luis = Project(root)
+        luis.attach(collab.Log(root / collab.FOLDER, "Luis", luis.key))
+        self.assertEqual(luis.spans, [(0, 100), (200, 48000)])
+        luis.change(1000, 2000, False)
+        b.merge_remote()
+        self.assertEqual(b.p.spans, [(0, 100), (200, 1000), (2000, 48000)])
+        history = b.collaboration(["history"])
+        self.assertEqual([c["author"] for c in history["changes"]], ["Luis", "Ana"])
+        b.collaboration(["revert", history["changes"][0]["id"]])
+        self.assertEqual(b.p.spans, [(0, 100), (200, 48000)])
+        self.assertTrue(b.state()["undo"] is False)  # Ana has no own edit to undo yet
+        # Reopening finds this person's view of the shared folder.
+        self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")
+        again = desktop.join(Project(root, session=desktop.own_session(root)))
+        self.assertEqual(again.spans, b.p.spans)

@@ -1,0 +1,1774 @@
+import React, { useState, useEffect, useRef } from "react";
+import { createRoot } from "react-dom/client";
+import {
+  AudioLines,
+  Repeat,
+  Infinity as Continuous,
+  Download,
+  FolderOpen,
+  FileAudio,
+  Save,
+  Play,
+  Pause,
+  Scissors,
+  Wind,
+  Undo2,
+  Redo2,
+  RotateCcw,
+  PanelLeft,
+  ChevronDown,
+  Check,
+  ArrowUpFromLine,
+  Search,
+  Plus,
+  Minus,
+  Maximize,
+  SkipForward,
+  SkipBack,
+  Flag,
+  CircleDashed,
+  CircleCheck,
+  Clock3,
+  CheckCheck,
+  Headphones,
+  SlidersHorizontal,
+  Folder,
+  TriangleAlert,
+  LoaderCircle,
+  PanelRight,
+  House,
+  X,
+  Keyboard,
+  Users,
+} from "lucide-react";
+import { Button } from "./components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "./components/ui/dialog";
+import {
+  DropdownMenu,
+  DropdownMenuTrigger,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+} from "./components/ui/dropdown-menu";
+import {
+  Tooltip,
+  TooltipProvider,
+  TooltipTrigger,
+  TooltipContent,
+} from "./components/ui/tooltip";
+import { Timeline, clamp, time, preload } from "./Timeline";
+import {
+  reviewWindow,
+  reviewWidth,
+  reviewViewport,
+  centered,
+  advice,
+  focus,
+} from "./review";
+import "./style.css";
+import { playhead, PlaybackTime } from "./Playhead";
+import { ChatGPT } from "./ChatGPT";
+import { ModelPicker, modelLabel } from "./ModelPicker";
+import { ConnectionScreen } from "./Assistant";
+import { Pipeline, Stage } from "./Pipeline";
+import { Home, ThemeOptions } from "./Home";
+import { useTheme } from "./theme";
+import { Collab } from "./Collab";
+import { Output } from "./Output";
+const root = document.documentElement;
+root.classList.toggle("mac", navigator.platform.includes("Mac"));
+window.addEventListener(
+  "keydown",
+  (e) => {
+    if ((e.ctrlKey || e.metaKey) && ["=", "+", "-", "0"].includes(e.key))
+      e.preventDefault();
+  },
+  true,
+);
+
+document.addEventListener(
+  "pointerdown",
+  () => root.removeAttribute("data-keyboard"),
+  true,
+);
+document.addEventListener(
+  "keydown",
+  (e) => {
+    if (e.key === "Tab") root.setAttribute("data-keyboard", "");
+  },
+  true,
+);
+const statuses = {
+  human: "Por revisar",
+  auto: "Astra",
+  done: "Listos",
+  pending: "En espera",
+};
+const fmt = {
+  mp3: "MP3 · Ligero",
+  wav: "WAV · 24 bits",
+  flac: "FLAC · 24 bits",
+};
+const label = (i) => i.text.replace(/^#\d+\s+/, "");
+
+function Icon({ tip, children, ...props }) {
+  return (
+    <Tooltip>
+      <TooltipTrigger asChild>
+        <Button size="icon-sm" variant="ghost" aria-label={tip} {...props}>
+          {children}
+        </Button>
+      </TooltipTrigger>
+      <TooltipContent sideOffset={5}>{tip}</TooltipContent>
+    </Tooltip>
+  );
+}
+// The first retained span ending after a determines whether any audio remains.
+function isRemoved(i, spans) {
+  if (i.b <= i.a) return false;
+  let lo = 0,
+    hi = spans.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >>> 1;
+    if (spans[mid][1] <= i.a) lo = mid + 1;
+    else hi = mid;
+  }
+  return !spans[lo] || spans[lo][0] >= i.b;
+}
+const Rows = React.memo(function Rows({
+  visible,
+  active,
+  id,
+  p,
+  actions,
+  playing,
+}) {
+  return visible.map((i) => {
+    const current = id === i.id;
+    const resolved = i.status === "done" || i.status === "auto";
+    const removed = isRemoved(i, p.spans);
+    const [Status, state, description] = resolved
+      ? removed
+        ? [Scissors, "removed", "Descartado"]
+        : [
+            CircleCheck,
+            "complete",
+            i.status === "auto"
+              ? i.applied
+                ? "Cortado por Astra"
+                : "Resuelto por Astra"
+              : "Revisado",
+          ]
+      : i.status === "pending"
+        ? [Clock3, "waiting", "En cola"]
+        : [
+            removed ? Scissors : i.reason === "Prioridad" ? Flag : CircleDashed,
+            removed ? "removed" : "review",
+            removed ? "Corte por revisar" : "Por revisar",
+          ];
+    const finish = resolved
+      ? "Reabrir revisión"
+      : removed
+        ? "Confirmar descarte"
+        : "Confirmar montaje";
+    const listening = current && playing;
+    return (
+      <div
+        key={i.id}
+        ref={current ? active : null}
+        className={current ? "row current" : "row"}
+      >
+        <button
+          className="listenRow"
+          aria-current={current ? "true" : undefined}
+          aria-label={[
+            listening ? "Pausar" : "Escuchar",
+            description,
+            i.reason,
+            time(i.a / p.rate),
+            i.review?.oido || label(i),
+          ].join(" · ")}
+          onClick={(e) => {
+            e.currentTarget.blur();
+            actions.current.listen(i);
+          }}
+        >
+          <span>
+            <Status className={state} aria-label={description} />
+            {!resolved && removed && (
+              <CircleDashed className="review" aria-label="Por revisar" />
+            )}
+            {i.reason}
+            {listening && <AudioLines className="listening" />}
+            <time>{time(i.a / p.rate)}</time>
+          </span>
+          <p>{i.review?.oido || label(i)}</p>
+        </button>
+        {current && (
+          <div className="rowActions">
+            {/* Cutting a whole multi-second item is never what a suggestion means:
+                the scissors cut Astra's exact fragments, or a short item. */}
+            {!resolved && i.suggested?.length > 0 && (
+              <button
+                className="discardReview"
+                title={
+                  (i.review?.accion === "restaurar" ? "Recuperar" : "Cortar") +
+                  " lo que señala Astra y completar revisión"
+                }
+                aria-label={
+                  (i.review?.accion === "restaurar" ? "Recuperar" : "Cortar") +
+                  " lo que señala Astra y completar revisión"
+                }
+                onClick={() => actions.current.finish("cutSuggested", i)}
+              >
+                {i.review?.accion === "restaurar" ? <RotateCcw /> : <Scissors />}
+              </button>
+            )}
+            {!resolved &&
+              !removed &&
+              !i.suggested?.length &&
+              i.b > i.a &&
+              i.b - i.a <= 3 * p.rate && (
+                <button
+                  className="discardReview"
+                  title="Descartar audio y completar revisión"
+                  aria-label="Descartar audio y completar revisión"
+                  onClick={() => actions.current.finish("discardReview", i)}
+                >
+                  <Scissors />
+                </button>
+              )}
+            <button
+              className={resolved ? "reopenReview" : "finishReview"}
+              title={finish}
+              aria-label={finish}
+              onClick={() =>
+                actions.current.finish(resolved ? "reopen" : "confirm", i)
+              }
+            >
+              {resolved ? <RotateCcw /> : <Check />}
+            </button>
+          </div>
+        )}
+      </div>
+    );
+  });
+});
+function App({ bridge }) {
+  const [connection, setConnection] = useState({ phase: "idle" }),
+    [viaChatGPT, via] = useState(false);
+  const connected = connection.phase === "ready";
+  function checkConnection() {
+    reset();
+    show("");
+    palette("");
+    cmd("assistant", ["check"]);
+  }
+  const { preference, theme, changeTheme } = useTheme(bridge);
+  const [p, set] = useState(null),
+    [tab, filter] = useState("human"),
+    [id, pick] = useState(null),
+    [view, setView] = useState([0, 1]),
+    [sel, setSel] = useState([0, 0]),
+    [pos, seek] = useState(null),
+    [playing, playingNow] = useState(false),
+    [target, mode] = useState("edit"),
+    [dialog, show] = useState(""),
+    [message, tell] = useState(""),
+    [scope, palette] = useState(""),
+    [pipeline, setPipeline] = useState({}),
+    [opening, setOpening] = useState(false),
+    [discard, setDiscard] = useState(false),
+    [clip, setClip] = useState(null),
+    [behavior, setBehavior] = useState("once"),
+    [ab, setAb] = useState(() => localStorage.getItem("sona.ab") !== "0"),
+    [hidden, focus] = useState(false),
+    [precise, detail] = useState(false),
+    [format, formatAs] = useState("mp3"),
+    [part, selectionOnly] = useState(false),
+    [overview, index] = useState([]),
+    [progress, report] = useState(0),
+    [loading, busy] = useState(true);
+  const last = useRef(),
+    seen = useRef(-1),
+    changing = useRef(false),
+    pauseAt = useRef(),
+    audioRange = useRef(),
+    live = useRef(),
+    rowActions = useRef(),
+    afterEnd = useRef(null),
+    timer = useRef(),
+    source = useRef(),
+    project = useRef(),
+    active = useRef();
+  project.current = p;
+  live.current = { view, dialog };
+  const item = discard ? null : p?.items[id],
+    suggestion = React.useMemo(
+      () => advice(item, p?.spans, p?.rate),
+      [item, p?.spans, p?.rate],
+    ),
+    n = view[1] - view[0],
+    selected = sel[1] > sel[0],
+    breath = p?.breaths?.find(
+      ([a, b]) => a <= sel[0] && sel[0] < b && sel[1] <= b,
+    ),
+    file =
+      typeof target === "number"
+        ? p?.exports.find((f) => f.id === target)
+        : null;
+  const visible = React.useMemo(
+    () => p?.items.filter((i) => i.status === tab) || [],
+    [p?.items, tab],
+  );
+  const cuts = React.useMemo(
+    () => p?.parts.filter((i) => !i[2]) || [],
+    [p?.parts],
+  );
+  useEffect(() => {
+    if (!p || !item) return;
+    const k = visible.indexOf(item);
+    const timer = setTimeout(() => {
+      for (const i of [visible[k + 1], visible[k - 1]])
+        if (i) preload(cmd, p, ...reviewViewport(i, p, n));
+    }, 140);
+    return () => clearTimeout(timer);
+  }, [visible, item, n]);
+  function openSearch(kind) {
+    reset();
+    palette(kind);
+  }
+  function toast(s) {
+    tell(s);
+    clearTimeout(timer.current);
+    timer.current = setTimeout(() => tell(""), 6200);
+  }
+  function cmd(name, args = null) {
+    return new Promise((resolve) =>
+      bridge.call(JSON.stringify([name, args]), (s) => {
+        const value = JSON.parse(s);
+        if (value?.error) {
+          toast(value.error);
+          resolve(null);
+        } else resolve(value);
+      }),
+    );
+  }
+  function fit(center, width, data = p) {
+    width = clamp(Math.round(width), Math.min(data.frames, 64), data.frames);
+    const a = clamp(Math.round(center - width / 2), 0, data.frames - width);
+    setView([a, a + width]);
+  }
+  function zoom(factor) {
+    const center = (sel[0] + sel[1]) / 2;
+    const k =
+      center >= view[0] && center < view[1] ? (center - view[0]) / n : 0.5;
+    const size = clamp(Math.round(n * factor), 64, p.frames);
+    fit(view[0] + k * (n - size) + size / 2, size);
+  }
+  function full() {
+    if (n === p.frames) {
+      if (last.current) setView(last.current);
+      else fit(sel[0], p.rate * 8);
+    } else {
+      last.current = view;
+      setView([0, p.frames]);
+    }
+  }
+  function reset() {
+    pauseAt.current = null;
+    playhead.set(null);
+    seek(null);
+    if (playing || audioRange.current) cmd("stop");
+    audioRange.current = null;
+  }
+  function select(range) {
+    reset();
+    setDiscard(false);
+    setSel(range);
+    setClip(range[1] > range[0] ? range : null);
+  }
+  function choose(i, data = p, width = n) {
+    if (!i) return;
+    reset();
+    setDiscard(false);
+    pick(i.id);
+    // One exact cut is selected, so X, R and the edges act on it directly.
+    const cuts = i.suggested?.length ? i.suggested : i.applied;
+    setSel(cuts?.length === 1 ? cuts[0] : [i.a, i.b]);
+    const interval = reviewWindow(i, data);
+    setView(reviewViewport(i, data, width));
+    setClip(interval);
+    if (!data.spans.some(([x, y]) => x < interval[1] && y > interval[0]))
+      mode("raw");
+  }
+  // Continuous playback stays on until it is turned off; a loop ends on a new target.
+  const ongoing = () => (behavior === "continuous" ? "continuous" : "once");
+  function settle() {
+    if (behavior === "loop") setBehavior("once");
+  }
+  function openItem(i) {
+    filter(i.status);
+    choose(i);
+    settle();
+  }
+  rowActions.current = {
+    listen(i) {
+      if (playing && item?.id === i.id && reviewWidth(i, p, n) === n)
+        return toggle();
+      openItem(i);
+      const [a, b] = reviewWindow(i, p);
+      const hasEdit = p.spans.some(([x, y]) => x < b && y > a);
+      if (ab && hasEdit && ongoing() === "once") {
+        // Crudo first, then the montaje of the same passage, without another click.
+        start("raw", a, b);
+        afterEnd.current = () => start("edit", a, b);
+        return;
+      }
+      const useEdit = target === "edit" && !isRemoved(i, p.spans) && hasEdit;
+      start(useEdit ? "edit" : "raw", a, b, ongoing());
+    },
+    finish(op, i) {
+      if (item?.id === i.id) change([op, i.id]);
+    },
+  };
+  function audition(a, b, local = false) {
+    const interval = local
+      ? [Math.max(a, view[0]), Math.min(b, view[1])]
+      : [a, b];
+    setDiscard(true);
+    settle();
+    setSel([a, b]);
+    setClip(interval);
+    if (!local && (a < view[0] || a >= view[1]))
+      setView(centered({ a, b }, p, n));
+    start("raw", ...interval, ongoing());
+  }
+  // A click on the wave only moves the cursor; Space plays from there in the
+  // current mode. `cut` is the discarded part under the click, heard in the raw.
+  function place(t, end = view[1], cut = null) {
+    settle();
+    if (cut) {
+      setDiscard(true);
+      setSel(cut.slice(0, 2));
+      setClip([Math.max(view[0], cut[0]), Math.min(view[1], cut[1])]);
+    }
+    const how = ongoing();
+    const stop = how === "continuous" ? p.frames : Math.max(end, t + 1);
+    playhead.set(null);
+    const kept = p.spans.some(([x, y]) => x <= t && t < y);
+    mode(cut || !kept ? "raw" : target);
+    audioRange.current = { origin: t, b: stop, at: t, how };
+    pauseAt.current = [t, stop];
+    seek(t);
+  }
+  async function resizeCut({ range, delta }) {
+    if (!delta) return;
+    reset();
+    setDiscard(true);
+    const data = await change(delta);
+    if (!data) return;
+    const [a, b] =
+      data.parts.find(
+        ([x, y, kept]) => !kept && x <= range[0] && y >= range[1],
+      ) ?? range;
+    setSel([a, b]);
+    setClip([Math.max(view[0], a), Math.min(view[1], b)]);
+    settle();
+    mode("raw");
+  }
+  // Replies and events can arrive out of order: keep only the newest snapshot.
+  function adopt(d) {
+    if (!d || (d.revision != null && d.revision < seen.current)) return false;
+    if (d.revision != null) seen.current = d.revision;
+    set(d);
+    return true;
+  }
+  function initialize(data) {
+    seen.current = data?.revision ?? -1;
+    setDiscard(false);
+    playhead.set(null);
+    palette("");
+    setClip(null);
+    setBehavior("once");
+    audioRange.current = null;
+    setPipeline(data?.pipeline || {});
+    set(data);
+    busy(false);
+    index([]);
+    last.current = null;
+    pauseAt.current = null;
+    seek(null);
+
+    pick(null);
+    mode("edit");
+    show("");
+    detail(false);
+    selectionOnly(false);
+    report(0);
+    if (!data) return;
+    source.current = data.key;
+    const first = data.items.find((i) => i.status === "human");
+    filter("human");
+
+    focus(!data.items.length);
+    if (first) choose(first, data, 8 * data.rate);
+    else {
+      setView([0, data.frames]);
+      setSel([0, 0]);
+    }
+    cmd("peaks", [0, data.frames, 1500]).then((v) => {
+      if (v?.length && source.current === data.key) index(v);
+    });
+  }
+  useEffect(() => {
+    const event = (raw) => {
+      const [name, x] = raw.detail;
+      if (name === "pipeline") setPipeline(x);
+      if (name === "assistant" && x[0] === "selectionError") toast(x[1]);
+      if (name === "opening") {
+        if (x) palette("");
+        setOpening(x);
+      }
+      if (name === "loaded") initialize(x);
+      if (name === "state") {
+        const old = project.current;
+        if (!adopt(x)) return;
+        report(0);
+        if (old?.job === "export" && !x.failure) {
+          mode("edit");
+          pauseAt.current = null;
+          seek(null);
+          show("exports");
+          toast("Exportación guardada");
+        }
+        if (old?.job === "scan" && x.items.length) {
+          focus(false);
+          filter("human");
+          pick(null);
+        }
+      }
+      if (name === "task") {
+        report(0);
+        set((d) => ({ ...d, job: x, failure: "" }));
+      }
+      if (name === "review")
+        set((d) => {
+          const [k, v] = x;
+          const items = d.items.slice();
+          if (items[k]?.status !== "pending") return d;
+          items[k] = {
+            ...items[k],
+            review: v,
+            status: v.auto ? "auto" : "human",
+          };
+          return { ...d, items };
+        });
+      if (name === "progress") report(x);
+      if (name === "overview") index(x);
+      if (name === "playing") playingNow(x);
+      if (name === "position") {
+        if (!audioRange.current) return;
+        audioRange.current.at = x;
+        const {
+          view: [l, r],
+          dialog,
+        } = live.current;
+        if (dialog || x < l || x >= r) seek(x);
+        if (!dialog) playhead.set(x);
+      }
+      if (name === "end" || name === "playError") {
+        playhead.set(null);
+        audioRange.current = null;
+        pauseAt.current = null;
+        seek(null);
+        const next = afterEnd.current;
+        afterEnd.current = null;
+        if (name === "end" && next) setTimeout(next, 300);
+      }
+      if (name === "error" || name === "notice") toast(x);
+    };
+    window.addEventListener("studio", event);
+    cmd("state").then(initialize);
+    return () => window.removeEventListener("studio", event);
+  }, []);
+  useEffect(() => {
+    if (!p || discard) return;
+    if (tab === "pending" && !p.items.some((i) => i.status === "pending")) {
+      switchTab("human");
+      return;
+    }
+    if ((id == null || item?.status !== tab) && visible.length)
+      choose(visible[0]);
+    else if (item?.status !== tab) pick(null);
+  }, [p?.items, tab]);
+  useEffect(() => {
+    active.current?.scrollIntoView({ block: "nearest" });
+  }, [id, tab, hidden]);
+  useEffect(() => {
+    if (
+      pos != null &&
+      playing &&
+      !file &&
+      !dialog &&
+      (pos < view[0] || pos > view[1])
+    )
+      fit(pos + n * 0.4, n);
+  }, [pos]);
+  async function change(args) {
+    if (changing.current) return; // one edit at a time: no double confirm
+    changing.current = true;
+    let d;
+    try {
+      d = await cmd("change", args);
+    } finally {
+      changing.current = false;
+    }
+    if (!d) return;
+    adopt(d);
+    playhead.set(null);
+    audioRange.current = null;
+    pauseAt.current = null;
+    seek(null);
+    if (
+      ["cut", "restore", "undo", "redo"].includes(args[0]) &&
+      id != null &&
+      d.items[id]?.status !== tab
+    ) {
+      filter(d.items[id].status);
+    }
+    if (
+      ["confirm", "reopen", "cutSuggested", "discardReview", "restoreReview"].includes(
+        args[0],
+      )
+    ) {
+      const next =
+        visible.find((i) => i.id > args[1]) ||
+        visible.find((i) => i.id !== args[1]);
+      if (next) choose(next, d);
+      else pick(null);
+    }
+    if (discard && ["undo", "redo"].includes(args[0])) {
+      const cut = d.parts.find(([a, b, k]) => !k && a < sel[1] && b > sel[0]);
+      if (cut) {
+        setSel(cut.slice(0, 2));
+        setClip(cut.slice(0, 2));
+      }
+    }
+    return d;
+  }
+  function edit(action, a = sel[0], b = sel[1]) {
+    if (b <= a) return;
+    setSel([a, b]);
+    setClip([a, b]);
+    if (action === "cut") mode("raw");
+    change([action, a, b]);
+  }
+  function soften() {
+    if (breath) edit("unsoften", ...breath);
+    else if (selected) edit("soften");
+  }
+  function jump(direction) {
+    if (!visible.length) return;
+    const k = visible.findIndex((i) => i.id === id);
+    openItem(visible[(k + direction + visible.length) % visible.length]);
+  }
+  function switchTab(t) {
+    setDiscard(false);
+    filter(t);
+
+    const i = p.items.find((v) => v.status === t);
+    if (i) choose(i);
+    else pick(null);
+  }
+  function start(t, a, b, how = "once", origin = a) {
+    afterEnd.current = null;
+    if (b <= a && how !== "continuous") return;
+    if (
+      t === "edit" &&
+      how !== "continuous" &&
+      !p.spans.some(([x, y]) => x < b && y > a)
+    ) {
+      a = origin = Math.max(0, origin - p.rate);
+      b = Math.min(p.frames, b + p.rate);
+    }
+    playhead.set(null);
+    mode(t);
+    const end = how === "continuous" ? p.frames : b;
+    audioRange.current = { origin, b, at: a, how };
+    pauseAt.current = [a, end];
+    seek(a);
+    cmd("play", [a, end, t, how === "loop" ? origin : null]);
+  }
+  // A / B switch versions at the same point while playing.
+  function compare(t) {
+    if (playing && t === target) return toggle();
+    const range = clip || view;
+    const last = audioRange.current;
+    if (playing && last?.at >= range[0] && last.at < range[1])
+      return start(t, last.at, last.b, last.how, last.origin);
+    start(t, ...range, behavior);
+  }
+  function toggleAb() {
+    localStorage.setItem("sona.ab", ab ? "0" : "1");
+    setAb(!ab);
+    toast(ab ? "Escucha solo la versión elegida" : "Escucha crudo y después montaje");
+  }
+  function transport(next) {
+    const how = behavior === next ? "once" : next;
+    setBehavior(how);
+    const [a, b] = clip || [
+      sel[0] >= view[0] && sel[0] < view[1] ? sel[0] : view[0],
+      view[1],
+    ];
+    const at = audioRange.current?.at;
+    if (how === "once" && at >= b) {
+      reset();
+      return;
+    }
+    if (playing || how !== "once")
+      start(target, at >= a && at < b ? at : a, b, how, a);
+    else pauseAt.current = null;
+  }
+  async function toggle() {
+    afterEnd.current = null;
+    if (playing) {
+      const at = await cmd("pause");
+      if (at != null) {
+        playhead.set(null);
+        pauseAt.current = [at, pauseAt.current?.[1] ?? p.frames];
+        seek(at);
+      }
+      return;
+    }
+    if (dialog === "export" && !pauseAt.current) {
+      start("edit", ...range);
+      return;
+    }
+    if (pauseAt.current && pauseAt.current[0] < pauseAt.current[1]) {
+      const last = audioRange.current;
+      start(
+        target,
+        pauseAt.current[0],
+        last?.b ?? pauseAt.current[1],
+        last?.how,
+        last?.origin,
+      );
+    } else if (file) start(target, 0, file.frames);
+    else if (clip) start(target, ...clip, behavior);
+    else
+      start(
+        target,
+        sel[0] >= view[0] && sel[0] < view[1] ? sel[0] : view[0],
+        behavior === "loop" ? view[1] : p.frames,
+        behavior,
+      );
+  }
+  function modal(next) {
+    if (next === "auto")
+      via(p.chatgpt || (!p.auto && connected && connection.audio));
+    reset();
+    mode("edit");
+    show(next);
+  }
+  function goSave() {
+    cmd("save").then((d) => {
+      if (d) {
+        adopt(d);
+        if (d.saved) toast("Proyecto guardado · " + d.name);
+      }
+    });
+  }
+  function auto(on) {
+    cmd("auto", on).then(adopt);
+    show("");
+  }
+  function hold(on) {
+    cmd("hold", on).then(adopt);
+  }
+  function load(type) {
+    cmd("open", type);
+  }
+  function confirm() {
+    if (
+      item &&
+      visible.some((i) => i.id === item.id) &&
+      item.a >= view[0] &&
+      item.a < view[1]
+    )
+      change([
+        item.status === "done" || item.status === "auto" ? "reopen" : "confirm",
+        id,
+      ]);
+  }
+  useEffect(() => {
+    const key = (e) => {
+      if (!connected || opening) return;
+      if (!dialog && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
+        e.preventDefault();
+        openSearch("all");
+        return;
+      }
+      if (scope) return;
+      if (!p || e.repeat || ["INPUT", "TEXTAREA"].includes(e.target.tagName))
+        return;
+      if (
+        e.code === "Space" &&
+        (!dialog || dialog === "export" || file) &&
+        !document.querySelector("[role=menu]")
+      ) {
+        e.preventDefault();
+        toggle();
+        return;
+      }
+      if (dialog || document.querySelector("[role=menu]")) return;
+      const k = e.key.toLowerCase();
+      if (e.metaKey || e.ctrlKey) {
+        if (k === "s") {
+          e.preventDefault();
+          goSave();
+        }
+        if (k === "z") {
+          e.preventDefault();
+          change([e.shiftKey ? "redo" : "undo"]);
+        }
+        return;
+      }
+      if (k === "l") transport("loop");
+      if (k === "c") transport("continuous");
+      if (k === "f") full();
+      if (k === "z")
+        fit(
+          (sel[0] + sel[1]) / 2,
+          selected ? (sel[1] - sel[0]) * 1.25 : p.rate * 8,
+        );
+      if (k === "h") soften();
+      if (k === "x") edit("cut");
+      if (k === "r") edit("restore");
+      if (k === "a") compare("raw");
+      if (k === "b") compare("edit");
+      if (k === "v") toggleAb();
+      if (k === "escape") reset();
+      if (k === "[") cutAt(-1);
+      if (k === "]") cutAt(1);
+      if (k === "enter" && e.target.tagName !== "BUTTON") confirm();
+      if (k === "arrowdown" || k === "arrowup") {
+        e.preventDefault();
+        jump(k === "arrowdown" ? 1 : -1);
+      }
+    };
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  });
+  const pending = p?.items.filter((i) => i.status === "pending").length || 0;
+  const human = p?.items.filter((i) => i.status === "human").length || 0;
+  const total = p?.items.length || 0;
+  const job = p?.job;
+  const reviewing = job === "scan" || job === "astra";
+  const range = part && selected ? sel : [0, p?.frames || 0];
+  const seconds = p
+    ? p.spans.reduce(
+        (sum, [a, b]) =>
+          sum + Math.max(0, Math.min(b, range[1]) - Math.max(a, range[0])),
+        0,
+      ) / p.rate
+    : 0;
+
+  function cutAt(dir) {
+    const options = dir > 0 ? cuts : [...cuts].reverse();
+    const v = options.find((i) => (i[0] - sel[0]) * dir > 0) || options[0];
+    if (v) audition(v[0], v[1]);
+  }
+  // Pause and resume are per session; disabling lives in the Astra dialog.
+  const resumable = !!p?.paused && p.auto && pending > 0;
+  const autoBtn = () =>
+    reviewing ? hold(true) : resumable ? hold(false) : modal("auto");
+  const openMenu = (name) => (
+    <DropdownMenu>
+      <DropdownMenuTrigger asChild>
+        <Button variant="ghost" className="name">
+          <span>{name || p?.name || "Archivo"}</span>
+          <ChevronDown />
+        </Button>
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" className="projectActions">
+        <DropdownMenuItem onSelect={() => openSearch("all")}>
+          <Search /> Buscar…{" "}
+          <kbd>{navigator.platform.includes("Mac") ? "⌘ K" : "Ctrl K"}</kbd>
+        </DropdownMenuItem>
+        <DropdownMenuSeparator />
+        <DropdownMenuItem onSelect={() => load("audio")}>
+          <FileAudio />
+          Importar audio
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => load("project")}>
+          <FolderOpen />
+          Abrir proyecto
+        </DropdownMenuItem>
+        <DropdownMenuItem onSelect={() => load("folder")}>
+          <Folder />
+          Abrir carpeta de montaje
+        </DropdownMenuItem>
+        {p && (
+          <>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={goSave}>
+              <Save />
+              Guardar proyecto como…{" "}
+              <kbd>{navigator.platform.includes("Mac") ? "⌘ S" : "Ctrl S"}</kbd>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => modal("keys")}>
+              <Keyboard />
+              Atajos
+            </DropdownMenuItem>
+          </>
+        )}
+        <DropdownMenuSeparator />
+        <ThemeOptions theme={preference} change={changeTheme} />
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+  if (loading) return <ConnectionScreen status={connection} cmd={cmd} />;
+  return (
+    <TooltipProvider delayDuration={320}>
+      {!connected && <ConnectionScreen status={connection} cmd={cmd} />}
+      <Home
+        opening={opening}
+        assistant={{
+          reviewing,
+          status: connection,
+          setStatus: setConnection,
+        }}
+        commands={{
+          scope,
+          open: openSearch,
+          close: () => palette(""),
+          hasProject: !!p,
+          ...(scope === "reviews" && {
+            reviews: p?.items ?? [],
+            rate: p?.rate,
+            review: openItem,
+          }),
+          ...(scope === "cuts" && { cuts, rate: p?.rate, audition }),
+          modal,
+        }}
+        cmd={cmd}
+        theme={preference}
+        change={changeTheme}
+        project={p?.projectPath}
+      >
+        {(collapsed, toggleRail, name) => (
+          <>
+            <header>
+              <Icon
+                tip={collapsed ? "Mostrar proyectos" : "Ocultar proyectos"}
+                aria-expanded={!collapsed}
+                onClick={toggleRail}
+              >
+                <PanelLeft />
+              </Icon>
+              <Icon tip="Volver a proyectos" onClick={() => cmd("home")}>
+                <House />
+              </Icon>
+              {openMenu(name)}
+              {p.saved && (
+                <span className="save-status" title={p.path}>
+                  <Check />
+                  Guardado
+                </span>
+              )}
+              <div className="push" />
+              <Pipeline
+                key={p.key}
+                rows={pipeline}
+                reviewing={reviewing}
+                pause={autoBtn}
+                dialog={dialog || scope || !connected}
+              />
+
+              <Icon tip="Buscar · ⌘ / Ctrl K" onClick={() => openSearch("all")}>
+                <Search />
+              </Icon>
+              <Icon tip="Guardar proyecto como…" onClick={goSave}>
+                <Save />
+              </Icon>
+              <Icon tip="Exportaciones" onClick={() => modal("exports")}>
+                <Headphones />
+              </Icon>
+              <Output cmd={cmd} />
+              <Icon
+                tip={
+                  p.collab
+                    ? "Colaboración · " + p.collab.people.map((x) => x.name).join(", ")
+                    : "Colaborar"
+                }
+                aria-pressed={!!p.collab}
+                onClick={() => modal("collab")}
+              >
+                <Users />
+              </Icon>
+              <Button size="sm" onClick={() => modal("export")}>
+                <ArrowUpFromLine />
+                {job === "export" ? progress + " %" : "Exportar"}
+              </Button>
+              <Icon
+                tip={hidden ? "Mostrar revisiones" : "Ocultar revisiones"}
+                aria-expanded={!hidden}
+                onClick={() => focus(!hidden)}
+              >
+                <PanelRight />
+              </Icon>
+            </header>
+            <main>
+              <section className="editor">
+                <div className="transport">
+                  <div className="switch">
+                    {["raw", "edit"].map((v, k) => (
+                      <button
+                        key={v}
+                        className={target === v ? "on" : ""}
+                        onClick={() => compare(v)}
+                      >
+                        {k ? "Montaje" : "Crudo"}
+                      </button>
+                    ))}
+                    <button
+                      className={ab ? "on" : ""}
+                      aria-pressed={ab}
+                      title="Al abrir una revisión, escuchar crudo y después montaje · V"
+                      onClick={toggleAb}
+                    >
+                      A→B
+                    </button>
+                  </div>
+                  <div className="play">
+                    <Icon
+                      tip="Bucle · L"
+                      aria-pressed={behavior === "loop"}
+                      onClick={() => transport("loop")}
+                    >
+                      <Repeat />
+                    </Icon>
+                    <Icon
+                      tip="Anterior"
+                      disabled={!visible.length}
+                      onClick={() => jump(-1)}
+                    >
+                      <SkipBack />
+                    </Icon>
+                    <Button
+                      className="round"
+                      aria-label="Reproducir o pausar"
+                      onClick={toggle}
+                    >
+                      {playing && !dialog ? <Pause /> : <Play />}
+                    </Button>
+                    <Icon
+                      tip="Siguiente"
+                      disabled={!visible.length}
+                      onClick={() => jump(1)}
+                    >
+                      <SkipForward />
+                    </Icon>
+                    <Icon
+                      tip="Reproducción continua · C"
+                      aria-pressed={behavior === "continuous"}
+                      onClick={() => transport("continuous")}
+                    >
+                      <Continuous />
+                    </Icon>
+                  </div>
+                  <div className="end">
+                    {discard ? (
+                      <Button
+                        variant="secondary"
+                        onClick={() =>
+                          edit(
+                            cuts.some(([a, b]) => a <= sel[0] && b >= sel[1])
+                              ? "restore"
+                              : "cut",
+                          )
+                        }
+                      >
+                        {cuts.some(([a, b]) => a <= sel[0] && b >= sel[1])
+                          ? "Recuperar"
+                          : "Cortar"}
+                      </Button>
+                    ) : item ? (
+                      <>
+                        {suggestion?.action &&
+                          (suggestion.action === "cutSuggested" ||
+                            (item.a === sel[0] &&
+                              item.b === sel[1] &&
+                              item.a >= view[0] &&
+                              item.b <= view[1])) && (
+                            <Button
+                              className="applySuggestion"
+                              title={suggestion.title + " y completar revisión"}
+                              onClick={() =>
+                                change([suggestion.action, item.id])
+                              }
+                            >
+                              {suggestion.action === "discardReview" ||
+                              (suggestion.action === "cutSuggested" &&
+                                item.review?.accion === "cortar") ? (
+                                <Scissors />
+                              ) : (
+                                <RotateCcw />
+                              )}
+                              <span>{suggestion.title}</span>
+                            </Button>
+                          )}
+                        <Button
+                          variant="secondary"
+                          disabled={
+                            !visible.some((i) => i.id === item.id) ||
+                            item.a < view[0] ||
+                            item.a >= view[1]
+                          }
+                          title={
+                            item.status === "human"
+                              ? "Mantener el montaje actual y completar revisión"
+                              : undefined
+                          }
+                          onClick={confirm}
+                        >
+                          {item.status === "auto" || item.status === "done" ? (
+                            <>
+                              <RotateCcw />
+                              Reabrir
+                            </>
+                          ) : (
+                            <>
+                              <Check />
+                              {suggestion?.action ? "Mantener" : "Confirmar"}
+                            </>
+                          )}
+                        </Button>
+                      </>
+                    ) : (
+                      <span>{time(p.duration / p.rate)} editado</span>
+                    )}
+                  </div>
+                </div>
+                <div className="tools">
+                  <PlaybackTime
+                    frame={file ? sel[0] : (pos ?? sel[0])}
+                    rate={p.rate}
+                  />
+                  <span> / {time(p.frames / p.rate)}</span>
+                  <div className="push" />
+                  <Icon
+                    tip="Deshacer"
+                    disabled={!p.undo}
+                    onClick={() => change(["undo"])}
+                  >
+                    <Undo2 />
+                  </Icon>
+                  <Icon
+                    tip="Rehacer"
+                    disabled={!p.redo}
+                    onClick={() => change(["redo"])}
+                  >
+                    <Redo2 />
+                  </Icon>
+                  <div className="sep" />
+                  <Icon
+                    tip="Cortar · X"
+                    disabled={!selected}
+                    onClick={() => edit("cut")}
+                  >
+                    <Scissors />
+                  </Icon>
+                  <Icon
+                    tip="Recuperar · R"
+                    disabled={!selected}
+                    onClick={() => edit("restore")}
+                  >
+                    <RotateCcw />
+                  </Icon>
+                  <Icon
+                    tip={
+                      breath
+                        ? "Restaurar respiración · H"
+                        : "Atenuar respiración · H"
+                    }
+                    aria-pressed={!!breath}
+                    disabled={!selected && !breath}
+                    onClick={soften}
+                  >
+                    <Wind />
+                  </Icon>
+                  <Icon tip="Ajustar muestras" onClick={() => detail(!precise)}>
+                    <SlidersHorizontal />
+                  </Icon>
+                  <div className="sep" />
+                  <Icon tip="Alejar" onClick={() => zoom(2)}>
+                    <Minus />
+                  </Icon>
+                  <Icon tip="Acercar" onClick={() => zoom(0.5)}>
+                    <Plus />
+                  </Icon>
+                  <Icon tip="Ver todo · F" onClick={full}>
+                    <Maximize />
+                  </Icon>
+                </div>
+                {precise && (
+                  <div className="fine">
+                    Muestras{" "}
+                    {sel.map((v, i) => (
+                      <input
+                        key={i}
+                        type="number"
+                        aria-label={i ? "Fin" : "Inicio"}
+                        value={v}
+                        onChange={(e) => {
+                          const a = sel.slice();
+                          a[i] = clamp(+e.target.value, 0, p.frames);
+                          select(a);
+                        }}
+                      />
+                    ))}
+                    <Icon tip="Cerrar" onClick={() => detail(false)}>
+                      <X />
+                    </Icon>
+                  </div>
+                )}
+                <Timeline
+                  theme={theme}
+                  {...{
+                    p,
+                    view,
+                    sel,
+                    select,
+                    setView,
+                    fit,
+                    cmd,
+                    edit,
+                    overview,
+                    openItem,
+                    place,
+                    resizeCut,
+                    reset,
+                  }}
+                  pos={file ? null : pos}
+                  review={item}
+                />
+                <div className="brief">
+                  <div className="heading">
+                    <span className="eyebrow">
+                      {discard
+                        ? "Comparar corte"
+                        : item
+                          ? item.reason
+                          : total
+                            ? "Montaje"
+                            : "Edición libre"}
+                    </span>
+                    {item && visible.some((i) => i.id === id) && (
+                      <span className="counter">
+                        {Math.max(1, visible.findIndex((i) => i.id === id) + 1)}{" "}
+                        / {visible.length}
+                      </span>
+                    )}
+                    <div className="push" />
+                    <Button
+                      variant="ghost"
+                      className="astra"
+                      disabled={job === "export"}
+                      onClick={autoBtn}
+                    >
+                      {reviewing ? (
+                        <LoaderCircle className="spin" />
+                      ) : (
+                        <AudioLines />
+                      )}
+                      {reviewing
+                        ? "Pausar análisis"
+                        : resumable
+                          ? "Reanudar análisis"
+                          : pending || !total
+                          ? "Analizar con Astra"
+                          : "Resueltos · " +
+                            p.items.filter((i) => i.status === "auto").length}
+                    </Button>
+                  </div>
+                  <div className="context" key={discard ? "cut" : item?.id}>
+                    <h1>
+                      {discard
+                        ? time(sel[0] / p.rate, true) +
+                          " · " +
+                          ((sel[1] - sel[0]) / p.rate).toFixed(2) +
+                          " s"
+                        : item
+                          ? label(item)
+                          : total
+                            ? reviewing
+                              ? "Astra está escuchando…"
+                              : pending
+                                ? "Quedan fragmentos sin analizar"
+                                : "Revisión al día"
+                            : p.name}
+                    </h1>
+                    {item?.review ? (
+                      <details open key={item.id}>
+                        <summary>
+                          <AudioLines />
+                          <strong>
+                            Astra · {suggestion.title}
+                            {item.review.stale && " · escuchado antes de tu cambio"}
+                          </strong>
+                          <ChevronDown />
+                        </summary>
+                        {suggestion.action == null &&
+                          !item.review.conflict &&
+                          item.status === "human" &&
+                          ["cortar", "restaurar"].includes(
+                            item.review.accion,
+                          ) && (
+                            <p>
+                              Delimita el tramo en la onda antes de{" "}
+                              {item.review.accion}.
+                            </p>
+                          )}
+                        {suggestion.detail && (
+                          <p className="suggestion">{suggestion.detail}</p>
+                        )}
+                        <p>
+                          {item.review.motivo}
+                          {item.review.conflict && (
+                            <span>Otra escucha · {item.review.conflict}</span>
+                          )}
+                        </p>
+                      </details>
+                    ) : (
+                      <p>
+                        {discard
+                          ? "A reproduce el descarte. B permite escuchar la unión."
+                          : item
+                            ? "Compara el crudo y el montaje antes de confirmar."
+                            : total
+                              ? human +
+                                " fragmentos para revisar · " +
+                                pending +
+                                " por analizar"
+                              : "Selecciona un intervalo en la onda o busca repeticiones con Astra."}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                {p.failure && (
+                  <button
+                    className="failure"
+                    onClick={
+                      pipeline.export?.error === p.failure
+                        ? () => modal("export")
+                        : autoBtn
+                    }
+                  >
+                    <TriangleAlert />
+                    {p.failure} · Reintentar
+                  </button>
+                )}
+              </section>
+              <aside
+                inert={hidden}
+                className={hidden ? "foldReview" : ""}
+                aria-label="Revisiones"
+              >
+                <div className="sidehead">
+                  <strong>Revisiones</strong>
+                  <div className="push" />
+                  <Icon
+                    tip={"Escuchar descartes · " + cuts.length}
+                    disabled={!cuts.length}
+                    onClick={() => openSearch("cuts")}
+                  >
+                    <Scissors />
+                  </Icon>
+                  <Icon
+                    tip="Buscar fragmentos"
+                    onClick={() => openSearch("reviews")}
+                  >
+                    <Search />
+                  </Icon>
+                </div>
+                <div
+                  className="tabs"
+                  role="tablist"
+                  aria-label="Revisiones"
+                  onKeyDown={(e) => {
+                    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+                    const keys = Object.keys(statuses).filter(
+                      (k) => k !== "pending" || pending,
+                    );
+                    const step = e.key === "ArrowRight" ? 1 : -1;
+                    const next =
+                      keys[(keys.indexOf(tab) + step + keys.length) % keys.length];
+                    switchTab(next);
+                    e.currentTarget
+                      .querySelector(`[data-tab="${next}"]`)
+                      ?.focus();
+                    e.preventDefault();
+                  }}
+                >
+                  {Object.entries(statuses)
+                    .filter(([k]) => k !== "pending" || pending)
+                    .map(([k, t]) => (
+                      <button
+                        key={k}
+                        role="tab"
+                        id={"tab-" + k}
+                        data-tab={k}
+                        aria-selected={tab === k}
+                        aria-controls="review-list"
+                        tabIndex={tab === k ? 0 : -1}
+                        className={tab === k ? "active" : ""}
+                        onClick={() => switchTab(k)}
+                      >
+                        {k === "pending" ? "Cola" : t}
+                        {k === "human" && <b>{human}</b>}
+                      </button>
+                    ))}
+                </div>
+                <div
+                  className="list"
+                  id="review-list"
+                  role="tabpanel"
+                  aria-labelledby={"tab-" + tab}
+                >
+                  <Rows
+                    playing={playing}
+                    visible={visible}
+                    id={discard ? null : id}
+                    active={active}
+                    p={p}
+                    actions={rowActions}
+                  />
+                  {!visible.length && (
+                    <div className="empty">
+                      <CheckCheck />
+                      {reviewing
+                        ? job === "scan"
+                          ? "Buscando repeticiones…"
+                          : "Escuchando…"
+                        : tab === "human"
+                          ? "Sin dudas abiertas"
+                          : "Sin fragmentos"}
+                    </div>
+                  )}
+                </div>
+              </aside>
+            </main>
+          </>
+        )}
+      </Home>
+      {connected && p && (
+        <Dialog
+          open={!!dialog}
+          onOpenChange={(o) => {
+            if (!o) modal("");
+          }}
+        >
+          <DialogContent>
+            <DialogHeader>
+              <DialogTitle>
+                {
+                  {
+                    auto: "Revisión automática",
+                    export: "Exportar audio",
+                    exports: "Exportaciones",
+                    keys: "Atajos de edición",
+                    collab: "Colaboración",
+                  }[dialog]
+                }
+              </DialogTitle>
+              <DialogDescription>
+                {
+                  {
+                    auto:
+                      (viaChatGPT
+                        ? modelLabel(connection.model)
+                        : "6.3 Astra") + " compara el crudo con tu montaje.",
+                    export:
+                      job === "export"
+                        ? "Puedes cerrar este panel y continuar en el editor."
+                        : "Escucha el montaje antes de guardar una copia.",
+                    exports: "Escucha los archivos finales de este proyecto.",
+                    keys: "Controles del editor",
+                    collab: p.collab
+                      ? "Historial común. Deshacer o volver nunca borra cambios."
+                      : "Edita el mismo audio con más personas a la vez.",
+                  }[dialog]
+                }
+              </DialogDescription>
+            </DialogHeader>
+            {dialog === "auto" && (
+              <>
+                <div className="summary">
+                  <b>{human} por revisar</b>
+                  <span>
+                    {p.items.filter((i) => i.status === "auto").length}{" "}
+                    resueltos automáticamente
+                  </span>
+                  <span>{pending} sin analizar</span>
+                </div>
+                <p className="explain">
+                  {!total
+                    ? "Primero se buscarán posibles repeticiones en el equipo. "
+                    : ""}
+                  Se envían al modelo fragmentos comprimidos y preferencias de
+                  edición.{" "}
+                  {viaChatGPT
+                    ? "Se usarán los límites de tu plan de ChatGPT."
+                    : "Puede consumir saldo de la API."}{" "}
+                  Solo se apartan los casos claros. Los cambios posteriores se
+                  vuelven a analizar. No se aplican cortes.
+                </p>
+                <div className="route">
+                  <button aria-pressed={viaChatGPT} onClick={() => via(true)}>
+                    <ChatGPT /> ChatGPT
+                  </button>
+                  <button aria-pressed={!viaChatGPT} onClick={() => via(false)}>
+                    API / proxy
+                  </button>
+                </div>
+                {viaChatGPT && connected && (
+                  <ModelPicker
+                    status={connection}
+                    change={(id, effort) =>
+                      cmd("assistant", ["select", id, effort])
+                    }
+                  />
+                )}
+                {viaChatGPT && connected && !connection.audio && (
+                  <p className="explain">
+                    Tu cuenta permite chat de texto. Para revisar audio,
+                    selecciona API / proxy.
+                  </p>
+                )}
+                {viaChatGPT && (!connected || !connection.audio) ? (
+                  <Button onClick={checkConnection}>Comprobar ChatGPT</Button>
+                ) : p.auto &&
+                  viaChatGPT === p.chatgpt &&
+                  !pending &&
+                  total > 0 ? null : (
+                  <Button
+                    onClick={() => auto({ enabled: true, chatgpt: viaChatGPT })}
+                  >
+                    <AudioLines />
+                    {p.auto && viaChatGPT !== p.chatgpt
+                      ? "Cambiar conexión"
+                      : pending
+                        ? "Revisar pendientes"
+                        : "Activar revisión automática"}
+                  </Button>
+                )}
+                {p.auto && viaChatGPT === p.chatgpt && (
+                  <Button variant="secondary" onClick={() => auto(false)}>
+                    Desactivar revisión automática
+                  </Button>
+                )}
+              </>
+            )}
+            {dialog === "collab" && <Collab {...{ p, cmd, adopt }} />}
+            {dialog === "keys" && (
+              <div className="explain">
+                Espacio · Reproducir / pausar
+                <br />L · Bucle · C · Reproducción continua
+                <br />⌘ / Ctrl + K · Buscar
+                <br />A / B · Crudo / montaje en el mismo punto
+                <br />V · Al abrir una revisión, crudo y después montaje
+                <br />X / R · Cortar / recuperar
+                <br />F / Z · Ver todo / ampliar selección
+                <br />↑ / ↓ · Cambiar fragmento
+                <br />
+                Intro · Confirmar / reabrir
+              </div>
+            )}
+            {dialog === "export" &&
+              pipeline.export &&
+              (job === "export" || pipeline.export.status === "error") && (
+                <Stage row={pipeline.export} />
+              )}
+            {dialog === "export" && job !== "export" && (
+              <>
+                <div className="formats" role="group" aria-label="Formato">
+                  {Object.entries(fmt).map(([k, v]) => (
+                    <button
+                      key={k}
+                      aria-pressed={format === k}
+                      className={format === k ? "selected" : ""}
+                      onClick={() => formatAs(k)}
+                    >
+                      {v}
+                    </button>
+                  ))}
+                </div>
+                {selected && (
+                  <label>
+                    <input
+                      type="checkbox"
+                      checked={part}
+                      onChange={(e) => {
+                        reset();
+                        selectionOnly(e.target.checked);
+                      }}
+                    />{" "}
+                    Solo selección
+                  </label>
+                )}
+                <div className="preview">
+                  <Button
+                    size="icon"
+                    aria-label="Escuchar montaje"
+                    variant="secondary"
+                    onClick={() =>
+                      playing || pauseAt.current
+                        ? toggle()
+                        : start("edit", ...range)
+                    }
+                  >
+                    {playing ? <Pause /> : <Play />}
+                  </Button>
+                  <div>
+                    Montaje ·{" "}
+                    {time(
+                      p.spans.reduce(
+                        (t, [a, b]) =>
+                          t +
+                          Math.max(
+                            0,
+                            Math.min(b, pos ?? range[0]) -
+                              Math.max(a, range[0]),
+                          ),
+                        0,
+                      ) / p.rate,
+                    )}{" "}
+                    / {time(seconds)}
+                    <small>{p.rate / 1000} kHz · Sin masterizar</small>
+                    <input
+                      aria-label="Posición del montaje"
+                      type="range"
+                      min="0"
+                      max={Math.max(0, Math.round(seconds * p.rate) - 1)}
+                      value={p.spans.reduce(
+                        (t, [a, b]) =>
+                          t +
+                          Math.max(
+                            0,
+                            Math.min(b, pos ?? range[0]) -
+                              Math.max(a, range[0]),
+                          ),
+                        0,
+                      )}
+                      onChange={(e) => {
+                        let rem = +e.target.value;
+                        for (const [a, b] of p.spans) {
+                          const x = Math.max(a, range[0]),
+                            y = Math.min(b, range[1]);
+                          if (y <= x) continue;
+                          if (rem < y - x) {
+                            start("edit", x + rem, range[1]);
+                            break;
+                          }
+                          rem -= y - x;
+                        }
+                      }}
+                    />
+                  </div>
+                </div>
+                <p className="explain">
+                  {human} dudas abiertas · {pending} sin analizar
+                </p>
+                <Button
+                  disabled={!!job || !seconds}
+                  onClick={() => {
+                    reset();
+                    cmd("export", [format, ...range]);
+                  }}
+                >
+                  <Download />
+                  {reviewing
+                    ? "Análisis en curso"
+                    : "Guardar " + format.toUpperCase()}
+                </Button>
+              </>
+            )}
+            {dialog === "exports" && (
+              <div className="files">
+                {p.exports.map((f) => (
+                  <div className="preview" key={f.id}>
+                    <Button
+                      size="icon"
+                      variant="secondary"
+                      aria-label="Escuchar archivo"
+                      onClick={() =>
+                        target === f.id ? toggle() : start(f.id, 0, f.frames)
+                      }
+                    >
+                      {playing && target === f.id ? <Pause /> : <Play />}
+                    </Button>
+                    <div>
+                      {f.name}
+                      <small>
+                        {target === f.id
+                          ? time((pos || 0) / f.rate) + " / "
+                          : ""}
+                        {time(f.frames / f.rate)} · {(f.bytes / 1e6).toFixed(1)}{" "}
+                        MB
+                      </small>
+                      {target === f.id && (
+                        <input
+                          type="range"
+                          min="0"
+                          max={f.frames}
+                          value={pos || 0}
+                          aria-label="Posición del archivo"
+                          onChange={(e) =>
+                            start(
+                              f.id,
+                              Math.min(f.frames - 1, +e.target.value),
+                              f.frames,
+                            )
+                          }
+                        />
+                      )}
+                    </div>
+                    <Icon
+                      tip="Mostrar carpeta"
+                      onClick={() => cmd("reveal", f.id)}
+                    >
+                      <FolderOpen />
+                    </Icon>
+                  </div>
+                ))}
+                {!p.exports.length && (
+                  <Button onClick={() => modal("export")}>
+                    Crear primera exportación
+                  </Button>
+                )}
+              </div>
+            )}
+          </DialogContent>
+        </Dialog>
+      )}
+      {message && (
+        <button className="toast" onClick={() => tell("")}>
+          {message}
+        </button>
+      )}
+    </TooltipProvider>
+  );
+}
+new QWebChannel(qt.webChannelTransport, (channel) =>
+  createRoot(document.getElementById("root")).render(
+    <App bridge={channel.objects.studio} />,
+  ),
+);

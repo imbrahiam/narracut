@@ -1,0 +1,1338 @@
+"""Local React editor with a restricted Qt WebChannel. Local-only instance coordination."""
+
+import json
+import sys
+import threading
+import time
+from collections import Counter
+from copy import copy
+from pathlib import Path
+
+import numpy as np
+import soundfile as sf
+from PySide6.QtCore import (
+    Property,
+    QEvent,
+    QObject,
+    QSettings,
+    Qt,
+    QTimer,
+    QUrl,
+    Signal,
+    Slot,
+)
+from PySide6.QtGui import QDesktopServices, QIcon
+from PySide6.QtNetwork import QAbstractSocket, QLocalServer, QLocalSocket
+from PySide6.QtWebChannel import QWebChannel
+from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
+from PySide6.QtWebEngineWidgets import QWebEngineView
+from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+from . import activity, astra, collab, ingest, library, memory, output, triage
+from .__main__ import LABELS, Job, play
+from .acoustic import scan
+from .assistant import Assistant
+from .engine import Project, duration, export, fragments, read
+from .overview import Indexer, envelope
+from .peaks import reduce_peaks
+
+
+def shared_root(project):
+    """The montage folder if several people edit it (it holds colaboracion/)."""
+    origin = Path(project.origin)
+    return origin if origin.is_dir() and (origin / collab.FOLDER).is_dir() else None
+
+
+def own_session(path):
+    """This person's cached view of a shared montage, which remembers their raw path."""
+    path = Path(path)
+    folder = path / collab.FOLDER
+    if not path.is_dir() or not folder.is_dir():
+        return None
+    own = folder / f"{collab.slug(collab.author_name())}.studio.json"
+    return own if own.exists() else None
+
+
+def join(project):
+    root = shared_root(project)
+    if root is not None and project.collab is None:
+        project.attach(collab.Log(root / collab.FOLDER, collab.author_name(), project.key))
+    return project
+
+
+def display_parts(project):
+    """Treat adjacent discard fragments as one cut even across a base edge."""
+    parts = []
+    for a, b, kept in fragments(project):
+        if not kept and parts and not parts[-1][2] and parts[-1][1] == a:
+            parts[-1] = (parts[-1][0], b, False)
+        else:
+            parts.append((a, b, kept))
+    return parts
+
+
+class LocalPage(QWebEnginePage):
+    def acceptNavigationRequest(self, url, kind, main):
+        return url == self.entry
+
+    def javaScriptConsoleMessage(self, level, message, line, source):
+        print("Studio", line, message[:500], file=sys.stderr)
+
+
+class AnalysisJob(Job):
+    phase = Signal(int, str)
+
+
+class Bridge(QObject):
+    @Property(str, constant=True)
+    def initialScheme(self):
+        return QApplication.styleHints().colorScheme().name.lower()
+
+    @Property(str, constant=True)
+    def initialTheme(self):
+        value = self.preferences.value("appearance", "system")
+        return value if value in ("light", "dark") else "system"
+
+    @Slot(str)
+    def saveTheme(self, value):
+        if value in ("system", "light", "dark"):
+            self.preferences.setValue("appearance", value)
+            self.preferences.sync()
+            if self.preferences.status() != QSettings.NoError:
+                self.send("error", "No se pudo guardar la apariencia.")
+
+    def __init__(self, view):
+        super().__init__(view)
+        self.view = view
+        self.preferences = QSettings("NarraCut", "Sona")
+        if view is not None:
+            QApplication.styleHints().colorSchemeChanged.connect(self.notify_scheme)
+        self.assistant = Assistant(self)
+        self.use_chatgpt = False
+        self.awaiting = False
+        self.loader = None
+        self.p = None
+        self.player = self.indexer = self.worker = None
+        self.index = None
+        self.exports = []
+        self.cancel = threading.Event()
+        self.closing = False  # the window asked to close: start nothing, close when idle
+        self.auto = False
+        self.paused = False  # pause is per session; only "auto" is saved
+        self.revision = 0  # orders state snapshots sent by replies and events
+        self.dirty = False
+        self.restored = None
+        self.failure = ""
+        self.job = ""
+        self.reviews = []
+        self.stages = {}
+        self.external = {}
+        self.since = time.time()
+        self.poll = QTimer(self, interval=900)
+        self.poll.timeout.connect(self.poll_tasks)
+
+    @Slot(Qt.ColorScheme)
+    def notify_scheme(self, scheme):
+        self.send("appearance", scheme.name.lower())
+
+    def poll_tasks(self):
+        if self.p is None:
+            return
+        if self.p.collab is not None and not self.loader:
+            self.merge_remote()
+        rows = activity.tasks(self.p.source, self.since, getattr(self.p, "sha", None))
+        if rows != self.external:
+            self.external = rows
+            self.publish()
+
+    def publish(self):
+        self.send("pipeline", {**self.stages, **self.external})
+
+    def stage(self, key, status="running", pct=None, **extra):
+        row = dict(stage=key, status=status, pct=pct, **extra)
+        if self.stages.get(key) != row:
+            self.stages[key] = row
+            self.publish()
+
+    def indexed_progress(self, pct):
+        if self.sender() == self.indexer:
+            self.stage("wave", pct=pct)
+
+    def phase(self, i, phase):
+        if self.sender() != self.worker or i not in self.phases:
+            return
+        counts = self.phase_counts
+        counts[self.phases[i]] -= 1
+        self.phases[i] = phase
+        counts[phase] += 1
+        self.stage(
+            "astra",
+            pct=100 * counts["done"] // len(self.phases),
+            counts=dict(counts),
+            model=getattr(self.snapshot, "review_model", astra.MODEL),
+            total=len(self.phases),
+        )
+
+    def send(self, kind, value):
+        # Deliver updates independently of synchronous WebChannel command replies.
+        if self.view:
+            payload = json.dumps([kind, value], allow_nan=False)
+            self.view.page().runJavaScript(
+                "window.dispatchEvent(new CustomEvent('studio',{detail:"
+                + payload
+                + "}))"
+            )
+
+    def leave(self):
+        if self.worker:
+            raise ValueError("Espera a que termine el proceso actual.")
+        self.stop()
+        self.poll.stop()
+        if self.indexer:
+            self.indexer.requestInterruption()
+            self.indexer.wait()
+            self.indexer = None
+
+    def remember(self, path):
+        try:
+            library.update(
+                astra.HOME, path, path.stem if path.suffix else self.p.source.stem
+            )
+        except OSError as exc:
+            self.send("error", f"No se pudo actualizar Recientes · {exc}")
+
+    def open_media(self, path):
+        file = Path(path)
+        if file.is_dir() or file.suffix.lower() in {
+            ".ncut",
+            ".wav",
+            ".mp3",
+            ".aif",
+            ".aiff",
+            ".flac",
+        }:
+            return self.open_project(path)
+        if file.suffix.lower() not in ingest.SUPPORTED:
+            raise ValueError(
+                "Selecciona un audio, un vídeo, un ZIP o un proyecto compatible."
+            )
+        if self.worker or self.loader or self.assistant.worker:
+            raise ValueError("Espera a que termine la tarea actual.")
+        if self.p:
+            self.leave()
+            self.p = self.index = None
+            self.reviews, self.exports = [], []
+            self.send("loaded", None)
+        self.assistant.import_file(file)
+
+    def open_project(self, path):
+        if self.view is None:
+            return self.load(path)
+        if self.loader or self.worker:
+            raise ValueError("Hay una tarea en curso.")
+        self.stop()
+        self.opening_path = Path(path)
+        self.opening_status(1)
+        self.prepared = None
+        self.missing = False
+
+        def prepare(job):
+            try:
+                file = Path(path).resolve()
+                session = file if file.suffix.lower() == ".ncut" else None
+                origin = Path(read(file)["origin"]) if session else file
+                project = join(Project(origin, session=session or own_session(origin)))
+                job.value.emit(2)
+                self.prepared = (project, triage.results(project))
+                job.value.emit(3)
+            except FileNotFoundError:
+                self.missing = True
+            except (
+                OSError,
+                ValueError,
+                KeyError,
+                TypeError,
+                RuntimeError,
+                IndexError,
+                AttributeError,
+            ) as exc:
+                job.error.emit(str(exc))
+
+        self.loader = Job(prepare)
+        self.loader.value.connect(self.open_phase)
+        self.loader.error.connect(self.report)
+        self.loader.finished.connect(self.opened)
+        self.loader.start()
+
+    def opening_status(self, step):
+        path = self.opening_path
+        self.send(
+            "opening",
+            {
+                "step": step,
+                "path": str(path),
+                "name": path.stem if path.suffix else path.name,
+            },
+        )
+
+    def open_phase(self, step):
+        if self.sender() == self.loader:
+            self.opening_status(step)
+
+    def opened(self):
+        self.loader = None
+        try:
+            if self.prepared or self.missing:
+                self.load(self.opening_path, self.prepared)
+        except (OSError, ValueError, KeyError, TypeError, RuntimeError) as exc:
+            self.send("error", str(exc))
+        finally:
+            self.prepared = None
+            self.send("opening", False)
+
+    def load(self, path, prepared=None):
+        project = Path(path).resolve()
+        if not project.exists():
+            raise ValueError(
+                "No se encuentra el proyecto. Ábrelo desde su nueva ubicación."
+            )
+        self.leave()
+        savefile = None
+        if project.suffix.lower() == ".ncut":
+            savefile = project
+            path = Path(read(project)["origin"])
+        p = (
+            prepared[0]
+            if prepared
+            else join(
+                Project(
+                    path,
+                    lambda: QFileDialog.getOpenFileName(self.view, "Localizar el crudo")[0],
+                    session=savefile or own_session(path),
+                )
+            )
+        )
+        if p.relinked:  # remember the located raw (its digest was already verified)
+            try:
+                p.commit(p.spans, p.checked)
+            except (OSError, ValueError):
+                pass
+        path = Path(path).resolve()
+        self.dirty = False
+        self.paused = False
+        self.index = None
+        self.p = p
+        self.restored = None
+        self.failure = ""
+        self.meta = astra.HOME / "projects" / (p.key + ".json")
+        data = read(self.meta) if self.meta.exists() else {}
+        self.auto = data.get("auto", False)
+        self.awaiting = False
+        self.use_chatgpt = data.get("chatgpt", False)
+        legacy = [i for i in data.get("overrides", []) if type(i) is int and 0 <= i < len(p.queue)]
+        if legacy:  # index-keyed marks from older versions move into the project
+            try:
+                p.commit(p.spans, p.checked, reopened=p.reopened | {triage.signature(p, i) for i in legacy})
+            except (OSError, ValueError):
+                pass
+        self.exports = [Path(x) for x in data.get("exports", []) if Path(x).is_file()]
+        if not p.manual:
+            root = path.parent if path.name == "draft" else path
+            for x in (root / "escucha.mp3", root / "draft/voice.wav"):
+                if x.is_file() and x not in self.exports:
+                    self.exports.append(x)
+        self.reviews = prepared[1] if prepared else triage.results(p)
+        self.since = time.time()
+        self.external = {}
+        self.stages = {
+            key: {"stage": key, "status": "done", "pct": 100}
+            for key in ("source", "cache")
+        }
+        self.stages["wave"] = {"stage": "wave", "status": "running", "pct": None}
+        if self.view:
+            self.poll.start()
+        self.indexer = Indexer(p)
+        self.indexer.progress.connect(self.indexed_progress)
+        self.indexer.finished.connect(self.indexed)
+        self.indexer.start()
+        self.remember(project)
+        self.send("loaded", self.state())
+        if self.auto:
+            self.start_auto()
+
+    def indexed(self):
+        if self.indexer and self.sender() == self.indexer:
+            self.stage(
+                "wave",
+                "error" if self.indexer.error else "done",
+                100,
+                error=self.indexer.error,
+            )
+            self.index = self.indexer.result
+            if self.indexer.error:
+                self.send("error", self.indexer.error)
+            self.indexer = None
+            self.send("overview", self.peaks(0, self.p.total, 1500))
+
+    def reopened(self, i):
+        # Signatures scan the spans; skip the work in the usual case with no marks.
+        return bool(self.p.reopened) and triage.signature(self.p, i) in self.p.reopened
+
+    def persist(self):
+        self.meta.parent.mkdir(parents=True, exist_ok=True)
+        temp = self.meta.with_suffix(".tmp")
+        temp.write_text(
+            json.dumps(
+                {
+                    "exports": list(map(str, self.exports)),
+                    "auto": self.auto,
+                    "chatgpt": self.use_chatgpt,
+                }
+            )
+        )
+        temp.replace(self.meta)
+
+    def state(self):
+        p = self.p
+        if not p:
+            return None
+        self.revision += 1
+        items = []
+        for i, (a, b, reason, text) in enumerate(p.queue):
+            result = self.reviews[i]
+            status = (
+                "done"
+                if str(i) in p.checked
+                else "human"
+                if self.reopened(i)
+                # Waiting for Astra only when it will listen; otherwise a person reviews it.
+                else ("pending" if self.auto else "human")
+                if not result
+                else "auto"
+                if result["auto"]
+                else "human"
+            )
+            items.append(
+                {
+                    "id": i,
+                    "a": a,
+                    "b": b,
+                    "reason": LABELS.get(reason, reason),
+                    "text": text,
+                    "status": status,
+                    "review": result,
+                    "suggested": triage.suggested(p, i, result),
+                    "applied": p.astra.get(str(i)),
+                }
+            )
+        files = []
+        for i, path in enumerate(self.exports):
+            try:
+                info = sf.info(path)
+                files.append(
+                    {
+                        "id": i,
+                        "name": path.name,
+                        "rate": info.samplerate,
+                        "frames": info.frames,
+                        "bytes": path.stat().st_size,
+                        "path": str(path),
+                    }
+                )
+            except (OSError, RuntimeError):
+                continue
+        parts = display_parts(p)
+        if self.restored:
+            a, b = self.restored
+            if not any(x < b and y > a for x, y, k in parts):
+                parts.append((a, b, True))
+        return {
+            "revision": self.revision,
+            "paused": self.paused,
+            "key": p.key,
+            "projectPath": str(p.file)
+            if p.file.suffix.lower() == ".ncut"
+            else p.origin,
+            "name": p.file.stem if p.file.suffix == ".ncut" else p.source.stem,
+            "path": str(p.file),
+            "saved": p.file.exists(),
+            "rate": p.rate,
+            "frames": p.total,
+            "duration": duration(p.spans, p.total),
+            "items": items,
+            "spans": p.spans,
+            "breaths": p.breaths,
+            "parts": parts,
+            "exports": files,
+            "auto": self.auto,
+            "chatgpt": self.use_chatgpt,
+            "job": self.job,
+            "pipeline": {**self.stages, **self.external},
+            "failure": self.failure,
+            "undo": bool(p.collab_undo if p.collab else p.undo),
+            "redo": bool(p.collab_redo if p.collab else p.redo),
+            "collab": {
+                "author": p.collab.author,
+                "people": p.collab.people(),
+                "folder": str(p.collab.folder),
+            }
+            if p.collab
+            else None,
+            "author": collab.author_name(),
+            "manual": p.manual,
+        }
+
+    def peaks(self, l, r, w):
+        if r - l <= self.p.rate * 16:
+            with sf.SoundFile(self.p.source) as f:
+                f.seek(l)
+                data = f.read(r - l, dtype="float32", always_2d=True)
+            y = reduce_peaks(data, w)
+        elif self.index is not None:
+            x = envelope(self.index, l, r, w)
+            y = x[:, 1] * 1.45 + x[:, 0] * 0.12
+        else:
+            return []
+        return np.clip(y * 2.35, 0, 1).round(4).tolist()
+
+    def stop(self):
+        if self.player:
+            self.player.finished.disconnect(self.finished_play)
+            self.player.value.disconnect(self.position)
+            self.player.requestInterruption()
+            self.player.wait()
+            self.player.deleteLater()
+            self.player = None
+        self.send("playing", False)
+
+    def playback(self, args):
+        self.stop()
+        p = self.p
+        a, b, target, *options = args
+        repeat_from = options[0] if options else None
+        if repeat_from is not None and not 0 <= repeat_from <= a < b:
+            raise ValueError("Bucle inválido.")
+        source, rate, spans = p.source, p.rate, p.spans
+        if target == "raw":
+            spans = [(0, p.total)]
+        elif isinstance(target, int):
+            source = self.exports[target]
+            info = sf.info(source)
+            rate, spans = info.samplerate, [(0, info.frames)]
+        if repeat_from is not None and duration(spans, b) <= duration(spans, a):
+            a = repeat_from
+        if a < 0 or duration(spans, b) <= duration(spans, a):
+            self.send("playError", True)
+            raise ValueError("No hay audio en esta selección.")
+        breaths = p.breaths if target == "edit" else ()
+        device = output.resolve()
+        self.playing_args = [a, b, target, *options]
+        job = self.player = Job(
+            lambda j: play(j, source, rate, spans, a, b, repeat_from, breaths, device)
+        )
+        job.pos = a
+        job.value.connect(self.position)
+        job.error.connect(self.report)
+        job.finished.connect(self.finished_play)
+        self.send("playing", True)
+        job.start()
+
+    def position(self, pos):
+        if self.player and self.sender() == self.player:
+            self.send("position", pos)
+
+    def finished_play(self):
+        if self.player and self.sender() == self.player and self.player.isFinished():
+            self.player.wait()
+            self.player = None
+            self.send("playing", False)
+            self.send("end", True)
+
+    def report(self, msg):
+        self.send("error", msg)
+        if self.sender() == self.worker:
+            self.failure = msg
+
+    def background(self, name, fn):
+        if self.worker:
+            raise ValueError("Ya hay una tarea en curso.")
+        if self.closing:
+            raise ValueError("Sona se está cerrando.")
+        self.job = name
+        self.failure = ""
+        self.cancel.clear()
+        self.result = None
+        self.worker = AnalysisJob(fn)
+        if name == "astra":
+            self.phases = {
+                i: "waiting"
+                for i, row in enumerate(self.reviews)
+                if not row and str(i) not in self.p.checked
+            }
+            self.phase_counts = Counter(self.phases.values())
+            self.worker.phase.connect(self.phase)
+            self.stage(
+                name,
+                pct=0,
+                total=len(self.phases),
+                counts={},
+                model=getattr(self.snapshot, "review_model", astra.MODEL),
+            )
+        else:
+            self.stage(name, pct=0)
+            if name == "scan":
+                self.stage("astra", "waiting")
+        self.worker.finished.connect(self.complete)
+        self.worker.error.connect(self.report)
+        self.worker.value.connect(self.progress)
+        self.worker.start()
+        self.send("task", name)
+
+    def progress(self, value):
+        if not self.worker or self.sender() != self.worker:
+            return
+        if self.job == "astra":
+            if (
+                self.snapshot.spans != self.p.spans
+                or self.snapshot.breaths != self.p.breaths
+            ):
+                return
+            self.reviews[value] = self.results[value]
+            if not self.reopened(value):
+                self.send("review", [value, self.reviews[value]])
+        else:
+            if self.stages[self.job]["pct"] != value:
+                self.stage(self.job, pct=value)
+                self.send("progress", value)
+
+    def complete(self):
+        p = self.p
+        name = self.job
+        self.worker = None
+        self.job = ""
+        try:
+            if name == "scan" and self.result is not None:
+                p.queue, p.scanned = self.result, True
+                try:
+                    p.commit(p.spans, p.checked)
+                except (OSError, ValueError):
+                    p.queue, p.scanned = [], False
+                    raise
+            if name == "scan" and self.result == []:
+                self.send("notice", "No se detectaron repeticiones locales.")
+            if name == "export" and self.result:
+                self.stop()
+                self.exports.insert(0, self.result)
+                self.persist()
+            if name == "scan":
+                self.reviews = triage.results(p)
+            elif name == "astra":
+                for i, result in self.results.items():
+                    if not self.dirty or triage.signature(
+                        self.snapshot, i
+                    ) == triage.signature(p, i):
+                        self.reviews[i] = result
+                if self.auto and not self.closing and self.apply_suggestions():
+                    self.dirty = True
+            if name == "astra" and self.errors and self.auto:
+                self.failure = self.errors[-1]
+            paused = self.cancel.is_set() and not self.failure
+            status = "error" if self.failure else "paused" if paused else "done"
+            if name == "scan" and (not p.queue or not self.auto):
+                self.stages.pop("astra", None)
+            self.stage(
+                name,
+                status,
+                100 if status == "done" else self.stages[name]["pct"],
+                error=self.failure,
+            )
+            self.send("state", self.state())
+            if self.closing:
+                if self.view:
+                    QTimer.singleShot(0, self.view.close)
+                return
+            if (
+                self.auto
+                and p.queue
+                and (name == "scan" or (self.dirty and not self.failure))
+            ):
+                self.dirty = False
+                self.start_auto()
+        except (OSError, ValueError, RuntimeError) as exc:
+            self.failure = str(exc)
+            if name == "scan":
+                self.stages.pop("astra", None)
+            self.stage(name, "error", error=self.failure)
+            self.send("error", str(exc))
+            self.send("state", self.state())
+
+    def merge_remote(self):
+        """Take other people's new changes and tell who did what."""
+        try:
+            found = self.p.merge()
+        except (OSError, ValueError) as exc:
+            self.send("error", f"Colaboración · {exc}")
+            return
+        if not found:
+            return
+        self.reviews = triage.results(self.p)
+        if self.worker:
+            self.dirty = True
+        last = found[-1]
+        more = f" y {len(found) - 1} cambios más" if len(found) > 1 else ""
+        self.send("notice", f"{last['author']} · {last['label']}{more}")
+        self.send("state", self.state())
+
+    def collaboration(self, args):
+        p = self.p
+        action, *rest = args
+        if action in ("enable", "rename"):
+            root = Path(p.origin)
+            if p.manual or not root.is_dir():
+                raise ValueError("Guarda el montaje en una carpeta para colaborar.")
+            name = collab.save_name(rest[0])
+            if p.collab is not None and p.collab.author == name:
+                return None
+            folder = root / collab.FOLDER
+            folder.mkdir(exist_ok=True)
+            guide = folder / "LEEME.txt"
+            if not guide.exists():
+                guide.write_text(
+                    "Cada persona escribe solo su archivo <nombre>.jsonl. No los edites ni los borres:\n"
+                    "son el historial común. Comparte la carpeta del montaje completa (iCloud Drive,\n"
+                    "Dropbox, Syncthing o una unidad de red); cada persona necesita su copia del crudo.\n",
+                    encoding="utf-8",
+                )
+            p.collab = None
+            p.collab_undo, p.collab_redo = [], []
+            p.attach(collab.Log(folder, name, p.key))
+            self.reviews = triage.results(p)
+            return None
+        if p.collab is None:
+            raise ValueError("Activa la colaboración primero.")
+        if action == "history":
+            p.merge()
+            conflicts = p.collab.conflicts()
+            flagged = {i for pair in conflicts for i in pair}
+            live = p.collab.active(p.collab.ordered())
+            changes = [
+                {
+                    "id": c["id"],
+                    "author": c["author"],
+                    "time": c["time"],
+                    "label": c["label"],
+                    "undone": c["id"] not in live,
+                    "revert": bool(c.get("revert")),
+                    "conflict": c["id"] in flagged,
+                    "mine": c["author"] == p.collab.author,
+                }
+                for c in reversed(p.collab.ordered()[-300:])
+            ]
+            return {"changes": changes, "conflicts": len(conflicts)}
+        if action in ("revert", "restore"):
+            (change,) = rest
+            if not isinstance(change, str):
+                raise ValueError("Cambio inválido.")
+            self.stop()
+            p.revert(change) if action == "revert" else p.restore(change)
+            self.reviews = triage.results(p)
+            return None
+        raise ValueError("Acción de colaboración desconocida.")
+
+    def apply_suggestions(self):
+        """Apply the exact cuts Astra asked for with high certainty, once per review.
+
+        The clip changes, so Astra listens again to the result: a clean montage lands in
+        its resolved list, anything else goes to a person with the cut already made."""
+        p = self.p
+        applied = False
+        for i, result in enumerate(self.reviews):
+            cuts = triage.automatic(p, i, result)
+            if not cuts or str(i) in p.checked or self.reopened(i):
+                continue
+            p.edit_many(cuts, result["accion"] == "restaurar", index=i, machine=True)
+            applied = True
+        if applied:
+            try:
+                memory.sync(p)
+            except OSError:
+                pass
+            self.reviews = triage.results(p)
+        return applied
+
+    def start_auto(self):
+        if self.worker or self.closing or self.paused:
+            return
+        p = copy(self.p)
+        if not p.queue and p.manual and not p.scanned:
+
+            def analyze(job):
+                self.result = scan(p.source, job.value.emit, self.cancel.is_set)
+
+            self.background("scan", analyze)
+            return
+        if not any(
+            not row and str(i) not in p.checked for i, row in enumerate(self.reviews)
+        ):
+            return
+        client = None
+        if self.use_chatgpt:
+            if self.assistant.selecting:
+                self.awaiting = True
+                return
+            client = self.assistant.client  # read once: a recheck swaps it on a worker
+            if (
+                self.assistant.phase != "ready"
+                or not self.assistant.audio
+                or client is None
+                or getattr(client, "dead", False)
+                or client.process.poll() is not None
+            ):
+                self.awaiting = True
+                self.failure = "Conecta ChatGPT con acceso a audio en Astra."
+                self.stage("astra", "waiting", error=self.failure)
+                self.send("state", self.state())
+                return
+            p.review_model = client.model
+            p.review_effort = client.effort
+        self.snapshot = p
+        self.results = {}
+        self.errors = []
+
+        def run(job):
+            def notify(i, result, error):
+                if error:
+                    self.errors.append(error)
+                if result:
+                    self.results[i] = result
+                    job.value.emit(i)
+
+            if client:
+                triage.run(
+                    p,
+                    notify,
+                    self.cancel,
+                    workers=2,
+                    indices=tuple(self.phases),
+                    phase=job.phase.emit,
+                    request=lambda prompt, audio: client.audio_review(
+                        prompt, audio, self.cancel
+                    ),
+                )
+            else:
+                triage.run(
+                    p,
+                    notify,
+                    self.cancel,
+                    phase=job.phase.emit,
+                    indices=tuple(self.phases),
+                )
+
+        self.background("astra", run)
+
+    def change(self, args):
+        self.stop()
+        p = self.p
+        op, *rest = args
+        old_spans, old_breaths = p.spans, p.breaths
+        if op in ("cut", "restore"):
+            a, b = rest
+            if type(a) is not int or type(b) is not int:
+                raise ValueError("Los límites deben ser muestras enteras.")
+            gap = (a, b, False) in display_parts(p)
+            p.change(*rest, op == "restore")
+            self.restored = (a, b) if gap and op == "restore" else None
+        elif op in ("soften", "unsoften"):
+            p.breath(*rest, enabled=op == "soften")
+        elif op == "cutSuggested":
+            (i,) = rest
+            if type(i) is not int or not 0 <= i < len(p.queue) or str(i) in p.checked:
+                raise ValueError("Elige una revisión abierta.")
+            cuts = triage.suggested(p, i, self.reviews[i])
+            if not cuts:
+                raise ValueError("Astra no señaló un fragmento exacto en esta revisión.")
+            p.edit_many(cuts, self.reviews[i]["accion"] == "restaurar", index=i)
+        elif op in ("discardReview", "restoreReview"):
+            (i,) = rest
+            if type(i) is not int or not 0 <= i < len(p.queue):
+                raise ValueError("Revisión inválida.")
+            a, b = p.queue[i][:2]
+            if a >= b or str(i) in p.checked:
+                raise ValueError("Elige una revisión abierta con inicio y fin.")
+            restore = op == "restoreReview"
+            if restore and any(x < b and y > a for x, y in p.spans):
+                raise ValueError("Selecciona un descarte completo.")
+            p.change(a, b, keep=restore, index=i)
+        elif op in ("undo", "redo"):
+            p.history(op == "undo")
+        elif op in ("confirm", "reopen"):
+            i = rest[0]
+            if type(i) is not int or not 0 <= i < len(p.queue):
+                raise ValueError("Elige una revisión de la lista.")
+            if op == "confirm" and str(i) in p.checked:
+                return
+            if op == "confirm":
+                p.change(*p.queue[i][:2], index=i)
+            else:
+                p.reopen(i, triage.signature(p, i))
+        try:
+            memory.sync(p)
+        except OSError as exc:
+            self.send(
+                "error", f"Guardado. No se pudo actualizar el aprendizaje · {exc}"
+            )
+        if op not in ("confirm", "reopen"):
+            # Only re-read the affected listening windows, including fade margins.
+            changed = [
+                *memory.differences(old_spans, p.spans),
+                *memory.differences(old_breaths, p.breaths),
+            ]
+            margin = max(2, round(0.003 * p.rate))
+            for i in range(len(p.queue)):
+                l, r = triage.bounds(p, i)
+                if any(a < r + margin and b > l - margin for a, b, _ in changed):
+                    fresh = triage.cached(p, i)
+                    if fresh is None and self.reviews[i] and not self.auto:
+                        # Without auto review nothing would listen again: keep the last
+                        # verdict for reference, as a human decision, not in the queue.
+                        fresh = {**self.reviews[i], "auto": False, "stale": True}
+                    self.reviews[i] = triage.compare_previous(p, i, fresh)
+            if self.worker:
+                self.dirty = True
+        if (
+            self.auto
+            and not self.worker
+            and op
+            in (
+                "cut",
+                "restore",
+                "cutSuggested",
+                "discardReview",
+                "restoreReview",
+                "soften",
+                "unsoften",
+                "undo",
+                "redo",
+            )
+            and p.queue
+        ):
+            self.start_auto()
+
+    @Slot(str, result=str)
+    def call(self, message):
+        try:
+            name, args = json.loads(message)
+            p = self.p
+            if name == "copyChat" and isinstance(args, str):
+                QApplication.clipboard().setText(args)
+                return "true"
+            if name == "assistant":
+                self.assistant.action(args)
+                return "true"
+            if (
+                self.view
+                and self.assistant.phase != "ready"
+                and name in ("recent", "open")
+            ):
+                raise ValueError(
+                    "Completa la conexión con ChatGPT antes de abrir un proyecto."
+                )
+            if self.loader and name not in (
+                "state",
+                "library",
+                "stop",
+                "peaks",
+                "drag",
+            ):
+                raise ValueError("Abriendo proyecto…")
+            if name == "drag":
+                self.view.windowHandle().startSystemMove()
+                return "null"
+            if name == "state":
+                return json.dumps(self.state())
+            if name == "library":
+                return json.dumps(library.recent(astra.HOME))
+            if name == "home":
+                self.leave()
+                self.p = self.index = None
+                self.reviews, self.exports = [], []
+                self.send("loaded", None)
+                return "null"
+            if name in ("recent", "forget"):
+                if not any(row["path"] == args for row in library.recent(astra.HOME)):
+                    raise ValueError("Proyecto fuera de Recientes.")
+                if name == "forget":
+                    return json.dumps(library.update(astra.HOME, args))
+                self.open_project(args)
+                return "null"
+            if name in ("openPrepared", "showPrepared"):
+                path = self.assistant.tools.projects.get(args)
+                if not path:
+                    raise ValueError("Abre el proyecto desde Recientes.")
+                if name == "openPrepared":
+                    self.open_project(str(path))
+                else:
+                    QDesktopServices.openUrl(QUrl.fromLocalFile(str(path.parent)))
+                return "null"
+            if name == "open":
+                if self.worker:
+                    raise ValueError(
+                        "Espera o pausa el proceso actual antes de abrir otro proyecto."
+                    )
+                if args == "folder":
+                    path = QFileDialog.getExistingDirectory(self.view, "Abrir montaje")
+                else:
+                    path = QFileDialog.getOpenFileName(
+                        self.view,
+                        "Abrir archivo",
+                        "",
+                        "Proyectos (*.ncut)"
+                        if args == "project"
+                        else "Medios ("
+                        + " ".join("*" + ext for ext in sorted(ingest.SUPPORTED))
+                        + ")",
+                    )[0]
+                if path:
+                    self.open_media(path)
+            elif name == "peaks":
+                l, r, w = args
+                if 0 <= l < r <= p.total and 1 <= w <= 5000:
+                    return json.dumps(self.peaks(l, r, w))
+            elif name == "play":
+                self.playback(args)
+            elif name == "pause":
+                current = self.player
+                self.stop()
+                return json.dumps(current.pos if current else None)
+            elif name == "change":
+                self.change(args)
+            elif name == "output":
+                if args is None:
+                    # Rescanning restarts PortAudio, so only while nothing plays.
+                    return json.dumps(
+                        {"devices": output.devices(refresh=not self.player), "chosen": output.chosen()}
+                    )
+                output.choose(args.get("name"))
+                if self.player:
+                    # Continue from the same point on the new device.
+                    a, b, target, *options = self.playing_args
+                    self.playback([max(a, self.player.pos), b, target, *options])
+                return json.dumps({"devices": output.devices(refresh=False), "chosen": output.chosen()})
+            elif name == "collab":
+                found = self.collaboration(args)
+                if found is not None:
+                    return json.dumps(found)
+            elif name == "hold":
+                # Pause stops new uploads for this session; resume listens to what is left.
+                self.paused = bool(args)
+                if self.paused and self.job in ("astra", "scan"):
+                    self.cancel.set()
+                elif not self.paused:
+                    self.failure = ""
+                    if self.auto:
+                        self.start_auto()
+            elif name == "auto":
+                if isinstance(args, dict):
+                    if self.worker:
+                        raise ValueError(
+                            "Pausa la revisión antes de cambiar la conexión."
+                        )
+                    self.use_chatgpt = bool(args.get("chatgpt"))
+                    args = args.get("enabled")
+                self.auto = bool(args)
+                self.paused = False
+                self.persist()
+                if args:
+                    self.start_auto()
+                elif self.job in ("astra", "scan"):
+                    self.cancel.set()
+            elif name == "save":
+                path = QFileDialog.getSaveFileName(
+                    self.view,
+                    "Guardar proyecto",
+                    p.source.stem + ".ncut",
+                    "Sona (*.ncut)",
+                )[0]
+                if not path:
+                    return "null"
+                if path:
+                    new = Path(path)
+                    if new.suffix.lower() != ".ncut":
+                        new = Path(path + ".ncut")
+                    if new.exists() and new != p.file:
+                        raise ValueError("Elige un nombre de proyecto nuevo.")
+                    old = p.file, p.version
+                    if new != p.file:
+                        p.file, p.version = new, None
+                    try:
+                        p.commit(p.spans, p.checked)
+                    except OSError:
+                        p.file, p.version = old
+                        raise
+                self.remember(new.resolve())
+            elif name == "export":
+                fmt, l, r = args
+                if fmt not in ("wav", "flac", "mp3") or not 0 <= l < r <= p.total:
+                    raise ValueError("Intervalo o formato inválido.")
+                path = QFileDialog.getSaveFileName(
+                    self.view,
+                    "Exportar audio",
+                    p.source.stem + " - edición." + fmt,
+                    fmt.upper() + " (*." + fmt + ")",
+                )[0]
+                if path:
+                    dest = Path(path)
+                    if dest.suffix.lower() != "." + fmt:
+                        dest = Path(path + "." + fmt)
+                    if dest.exists():
+                        raise ValueError(
+                            "Elige un nombre nuevo para no sobrescribir archivos."
+                        )
+                    spans, breaths = p.spans, p.breaths
+
+                    def render(job):
+                        export(p.source, spans, l, r, dest, job.value.emit, breaths)
+                        self.result = dest
+
+                    self.background("export", render)
+            elif name == "reveal":
+                QDesktopServices.openUrl(
+                    QUrl.fromLocalFile(str(self.exports[args].parent))
+                )
+            elif name == "stop":
+                self.stop()
+            return (
+                json.dumps(self.state())
+                if name in ("change", "save", "auto", "hold", "collab")
+                else "null"
+            )
+        except (
+            OSError,
+            ValueError,
+            RuntimeError,
+            KeyError,
+            TypeError,
+            IndexError,
+            AttributeError,
+        ) as exc:
+            return json.dumps({"error": str(exc)})
+
+
+class Window(QWebEngineView):
+    def showEvent(self, event):
+        super().showEvent(event)
+        if sys.platform == "darwin" and QApplication.platformName() == "cocoa":
+            # AppKit owns the traffic lights and their layout, including full screen.
+            from ctypes import CDLL, CFUNCTYPE, c_bool, c_char_p, c_long, c_void_p
+
+            objc = CDLL("/usr/lib/libobjc.A.dylib")
+            selector = objc.sel_registerName
+            selector.restype = c_void_p
+            selector.argtypes = [c_char_p]
+            objc.objc_getClass.restype = c_void_p
+            objc.objc_getClass.argtypes = [c_char_p]
+            send = ("objc_msgSend", objc)
+            get = CFUNCTYPE(c_void_p, c_void_p, c_void_p)(send)
+            set_integer = CFUNCTYPE(None, c_void_p, c_void_p, c_long)(send)
+            window = get(int(self.winId()), selector(b"window"))
+            set_integer(window, selector(b"setTitleVisibility:"), 1)
+            if window and not get(window, selector(b"toolbar")):
+                toolbar = get(objc.objc_getClass(b"NSToolbar"), selector(b"new"))
+                CFUNCTYPE(None, c_void_p, c_void_p, c_bool)(send)(
+                    toolbar, selector(b"setShowsBaselineSeparator:"), False
+                )
+                # NSWindowToolbarStyleUnified, with the web controls below the overlay.
+                set_integer(window, selector(b"setToolbarStyle:"), 3)
+                CFUNCTYPE(None, c_void_p, c_void_p, c_void_p)(send)(
+                    window, selector(b"setToolbar:"), toolbar
+                )
+                CFUNCTYPE(None, c_void_p, c_void_p)(send)(toolbar, selector(b"release"))
+
+    def eventFilter(self, obj, event):
+        if (
+            event.type() == QEvent.NativeGesture
+            and event.gestureType() == Qt.ZoomNativeGesture
+        ):
+            return True
+        if event.type() == QEvent.Wheel and event.modifiers() & Qt.ControlModifier:
+            return True
+        return super().eventFilter(obj, event)
+
+    def dragEnterEvent(self, e):
+        if (
+            self.bridge.assistant.phase == "ready"
+            and e.mimeData().hasUrls()
+            and len(e.mimeData().urls()) == 1
+            and e.mimeData().urls()[0].isLocalFile()
+        ):
+            e.acceptProposedAction()
+        else:
+            e.ignore()
+
+    def dragMoveEvent(self, e):
+        self.dragEnterEvent(e)
+
+    def dropEvent(self, e):
+        self.dragEnterEvent(e)
+        if not e.isAccepted():
+            return
+        path = Path(e.mimeData().urls()[0].toLocalFile())
+        try:
+            self.bridge.open_media(path)
+        except (OSError, ValueError, KeyError, RuntimeError, TypeError) as exc:
+            self.bridge.send("error", str(exc))
+
+    def closeEvent(self, e):
+        b = self.bridge
+        if b.worker:
+            if b.job != "export":
+                b.closing = True  # complete() closes the window once the batch stops
+                b.cancel.set()
+            e.ignore()
+            b.send(
+                "error",
+                "Espera a que termine la exportación."
+                if b.job == "export"
+                else "Terminando las escuchas en curso. Sona se cerrará al finalizar.",
+            )
+            return
+        if b.loader:  # only once the close is accepted, or the loader never clears
+            b.loader.finished.disconnect(b.opened)
+            b.loader.wait()
+        b.assistant.shutdown()
+        b.stop()
+        if b.indexer:
+            b.indexer.requestInterruption()
+            b.indexer.wait()
+        super().closeEvent(e)
+
+
+def window(path=None):
+    view = Window()
+    if sys.platform == "darwin":
+        view.setWindowFlags(
+            view.windowFlags() | Qt.ExpandedClientAreaHint | Qt.NoTitleBarBackgroundHint
+        )
+        view.setAttribute(Qt.WA_ContentsMarginsRespectsSafeArea, False)
+    view.setContextMenuPolicy(Qt.NoContextMenu)
+    page = LocalPage(view)
+    page.entry = QUrl.fromLocalFile(str(Path(__file__).parent / "ui" / "index.html"))
+    view.setPage(page)
+    view.setAcceptDrops(True)
+    page.zoomFactorChanged.connect(
+        lambda factor: page.setZoomFactor(1.0) if factor != 1 else None
+    )
+    view.installEventFilter(view)
+    if view.focusProxy():
+        view.focusProxy().installEventFilter(view)
+    page.settings().setAttribute(
+        QWebEngineSettings.LocalContentCanAccessRemoteUrls, False
+    )
+    view.setWindowTitle("Sona")
+    view.resize(1360, 810)
+    view.setMinimumSize(880, 590)
+    view.bridge = Bridge(view)
+    channel = QWebChannel(page)
+    view.channel = channel
+    channel.registerObject("studio", view.bridge)
+    page.setWebChannel(channel)
+    if path:
+        try:
+            view.bridge.load(path)
+        except (OSError, RuntimeError, ValueError, KeyError) as exc:
+            QMessageBox.warning(view, "Proyecto", str(exc))
+    view.load(page.entry)
+    return view
+
+
+def replace_previous(view):
+    # Local user only. Never interrupt an active export or analysis.
+    import hashlib
+
+    name = "sona-" + hashlib.sha256(str(Path.home()).encode()).hexdigest()[:16]
+    client = QLocalSocket()
+    client.connectToServer(name)
+    if client.waitForConnected(300):
+        client.write(b"replace")
+        client.waitForBytesWritten(500)
+        if not client.waitForReadyRead(3000) or bytes(client.readAll()) != b"ok":
+            return False
+    server = view.server = QLocalServer(view)
+    server.setSocketOptions(QLocalServer.UserAccessOption)
+    if not server.listen(name):
+        if server.serverError() != QAbstractSocket.AddressInUseError:
+            return False
+        QLocalServer.removeServer(name)
+        if not server.listen(name):
+            return False
+
+    def incoming():
+        peer = server.nextPendingConnection()
+
+        def respond():
+            if peer.bytesAvailable() < 7:
+                return
+            if bytes(peer.read(7)) != b"replace":
+                return
+            busy = (
+                view.bridge.worker or view.bridge.loader or view.bridge.assistant.worker
+            )
+            if not busy:
+                server.close()
+            peer.write(b"busy" if busy else b"ok")
+            peer.flush()
+            peer.disconnectFromServer()
+            if busy:
+                view.raise_()
+                view.activateWindow()
+                view.bridge.send(
+                    "notice", "Espera a que termine la tarea para reiniciar Sona."
+                )
+            else:
+                view.close()
+
+        peer.readyRead.connect(respond)
+        peer.disconnected.connect(peer.deleteLater)
+        if peer.bytesAvailable():
+            respond()
+
+    server.newConnection.connect(incoming)
+    return True
+
+
+def app_icon():
+    """Packaged builds carry the icon next to the UI; a checkout uses Sona.app's."""
+    if sys.platform == "darwin":
+        bundled = (
+            Path(__file__).resolve().parents[2] / "Sona.app/Contents/Resources/Sona.icns"
+        )
+        if bundled.exists():
+            return bundled
+        return Path(__file__).parent / "ui" / "sona.png"
+    return Path(__file__).parent / "ui" / "sona.ico"
+
+
+def main():
+    if "--check" in sys.argv:
+        # Smoke test for packaged builds: imports, UI files and native peaks load.
+        from . import peaks
+
+        ui = Path(__file__).parent / "ui" / "index.html"
+        print("ui", ui.exists(), "native", peaks._native is not None)
+        sys.exit(0 if ui.exists() else 1)
+    app = QApplication(sys.argv)
+    app.setApplicationDisplayName("Sona")
+    app.setWindowIcon(QIcon(str(app_icon())))
+    view = window()
+    if not replace_previous(view):
+        sys.exit(0)
+    if len(sys.argv) > 1:
+        view.loadFinished.connect(
+            lambda ok: view.bridge.open_project(sys.argv[1]) if ok else None
+        )
+    view.showMaximized()
+    sys.exit(app.exec())
+
+
+if __name__ == "__main__":
+    main()

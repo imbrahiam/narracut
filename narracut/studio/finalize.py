@@ -1,0 +1,225 @@
+"""Finish a montage without a person in the loop, ready for a final listen and export.
+
+    python -m narracut.studio.finalize PROJECT [--rounds 3] [--no-story]
+
+1. Astra listens to every open review and its exact cuts and restores are applied,
+   whatever the certainty except "baja". They are machine edits: corrections never
+   count them as human decisions.
+2. Astra listens again wherever the audio changed, as an independent validation of the
+   result, and fixes what it still hears, up to `rounds` times per review.
+3. A story reviewer reads the montage's words, with the context that this is the
+   narration of a YouTube anime recap, and flags edits that break the plot: unfinished
+   sentences, lost names, repeated sentences, jumps. Each flag becomes a review ("trama")
+   that Astra hears and fixes like the rest.
+
+Reviews already confirmed by a person are left alone. Close the project in Sona first.
+A report is written to cierre.json in the project. The previous studio.json and
+pendientes.csv are kept with a .antes suffix when the story review adds reviews.
+"""
+
+import argparse
+import csv
+import json
+import shutil
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from . import astra, triage
+from .engine import Project
+
+STORY_WORDS = 320  # words per story chunk
+STORY_OVERLAP = 40
+
+STORY = (
+    "Eres el editor final de la voz en off de un video de YouTube que resume un anime, narrado en "
+    "español dominicano. Lees la transcripción de lo que queda en el montaje después de cortar tomas "
+    "repetidas, falsos comienzos y ruidos. El ASR puede escribir mal nombres propios: eso no es un error "
+    "del montaje. Busca solo errores que deja la edición y que el público notaría: frases de la trama "
+    "que quedan incompletas o se saltan algo necesario para entender la historia, una palabra o nombre "
+    "cortado a medias, la misma frase o idea dicha dos veces seguidas (toma repetida que sobrevivió), "
+    "un falso comienzo que quedó, o un mensaje del narrador al editor o a alguien de la casa. Los "
+    "comentarios, chistes y la despedida al público son parte del video y se quedan. Sé estricto: "
+    "señala solo lo que claramente está mal. Devuelve solo JSON "
+    '{"problemas":[{"desde":k,"hasta":m,"tipo":"incompleta|repetida|cortada|falso_comienzo|mensaje",'
+    '"nota":"frase breve en español"}]} con los índices de las palabras del montaje afectadas; '
+    'lista vacía si todo está bien. Transcripción del montaje, [índice] palabra:\n'
+)
+
+
+def listen_all(p, indices, workers, log):
+    errors = []
+    started = time.time()
+    triage.run(
+        p,
+        lambda i, r, e: e and errors.append((i, e)),
+        threading.Event(),
+        workers=workers,
+        indices=tuple(indices),
+        streak=8,
+    )
+    log(f"escucha de {len(indices)} avisos en {time.time() - started:.0f} s, {len(errors)} fallos")
+    return errors
+
+
+def accept(p, rounds):
+    """Apply every actionable exact suggestion once more per review, up to `rounds`."""
+    applied = []
+    for i in range(len(p.queue)):
+        if str(i) in p.checked:
+            continue
+        result = triage.cached(p, i)
+        if not result or result.get("certeza") == "baja":
+            continue
+        edits = triage.outside(p, triage.suggested(p, i, result))
+        if not edits or len(p.astra.get(str(i), [])) >= 4 * rounds:
+            continue
+        keep = result["accion"] == "restaurar"
+        p.edit_many(edits, keep, index=i, machine=True)
+        applied.append({"index": i, "accion": result["accion"], "edits": [list(e) for e in edits],
+                        "seconds": round(sum(b - a for a, b in edits) / p.rate, 2)})
+    return applied
+
+
+def montage_words(p):
+    """Crudo words that are heard in the montage, in order."""
+    spans, k, out = p.spans, 0, []
+    for w in triage.words(p):
+        mid = (w[0] + w[1]) // 2
+        while k < len(spans) and spans[k][1] <= mid:
+            k += 1
+        if k < len(spans) and spans[k][0] <= mid:
+            out.append(w)
+    return out
+
+
+def story(p, log, ask=None, workers=4):
+    """Plot problems as (a, b, note) source intervals."""
+    ask = ask or (lambda prompt: astra.ask(prompt, "medium"))
+    heard = montage_words(p)
+    found = {}
+    step = STORY_WORDS - STORY_OVERLAP
+    chunks = [heard[s:s + STORY_WORDS] for s in range(0, max(1, len(heard) - STORY_OVERLAP), step)]
+
+    def review(chunk):
+        text = " ".join(f"[{k}] {w[2]}" for k, w in enumerate(chunk))
+        for attempt in range(3):
+            try:
+                return chunk, ask(STORY + text)
+            except (OSError, ValueError) as exc:
+                if isinstance(exc, astra.Unavailable) or attempt == 2:
+                    raise
+                time.sleep(2 ** (attempt + 1))
+
+    edge = STORY_OVERLAP // 2
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        for n, (chunk, answer) in enumerate(pool.map(review, chunks)):
+            for item in answer.get("problemas") or []:
+                k, m = item.get("desde"), item.get("hasta")
+                if not (isinstance(k, int) and isinstance(m, int) and 0 <= k <= m < len(chunk)):
+                    continue
+                # A chunk starts and ends mid-sentence; its neighbour sees those words whole.
+                if (n and k < edge) or (n < len(chunks) - 1 and m >= len(chunk) - edge):
+                    continue
+                a, b = chunk[k][0], chunk[m][1]
+                note = f"{item.get('tipo', 'trama')} · {str(item.get('nota', '')).strip()}"[:160]
+                found.setdefault((a // p.rate, b // p.rate), (a, b, note))
+    log(f"revisión de trama: {len(found)} problemas en {len(heard)} palabras")
+    return sorted(found.values())
+
+
+def add_reviews(root, p, problems):
+    """Append story reviews to the queue; indices of existing reviews do not change."""
+    pending = root / "pendientes.csv"
+    with pending.open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+        fields = list(rows[0]) if rows else ["unidad", "riesgo", "inicio_original_s",
+                                             "fin_original_s", "posicion_montaje_s", "texto", "decision"]
+    if "fin_original_s" not in fields:
+        fields.insert(fields.index("inicio_original_s") + 1, "fin_original_s")
+    for a, b, note in problems:
+        rows.append({"unidad": "", "riesgo": "trama", "inicio_original_s": round(a / p.rate, 3),
+                     "fin_original_s": round(b / p.rate, 3), "posicion_montaje_s": "",
+                     "texto": note, "decision": ""})
+    state = (p.spans, p.checked, p.breaths, p.astra)
+    for path in (root / "studio.json", pending):
+        if path.exists():
+            shutil.copy2(path, path.with_name(path.name + ".antes"))
+    tmp = pending.with_name("pendientes.csv.partial")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, restval="")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(pending)
+    (root / "studio.json").unlink(missing_ok=True)  # the queue changed, so the key changes
+    q = Project(root)
+    q.astra = state[3]
+    q.commit(state[0], state[1], state[2])
+    return q
+
+
+def run(project, rounds=3, workers=3, use_story=True, log=print):
+    root = Path(project)
+    p = Project(root)
+    if not triage.words(p):
+        raise ValueError("Falta palabras.json: prepara el montaje con narracut.studio.prepare.")
+    report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": []}
+
+    def rounds_of(p, label):
+        for n in range(rounds):
+            todo = [i for i in range(len(p.queue)) if str(i) not in p.checked and not triage.cached(p, i)]
+            if not todo:
+                break
+            errors = listen_all(p, todo, workers, log)
+            applied = accept(p, rounds)
+            log(f"{label} {n + 1}: {len(applied)} avisos editados")
+            report["rounds"].append({"stage": label, "listened": len(todo), "errors": len(errors),
+                                     "applied": applied})
+            if not applied:
+                break
+        return p
+
+    p = rounds_of(p, "aceptar y validar")
+    if use_story:
+        problems = story(p, log, workers=workers + 1)
+        report["story"] = [{"a": a, "b": b, "nota": note} for a, b, note in problems]
+        if problems:
+            p = add_reviews(root, p, problems)
+            p = rounds_of(p, "validación final")
+    final = triage.results(p)
+    left = [
+        {"index": i, "a": round(p.queue[i][0] / p.rate, 2), "accion": r and r["accion"],
+         "texto": p.queue[i][3][:120], "sugerencia": (r or {}).get("sugerencia", "")}
+        for i, r in enumerate(final)
+        if str(i) not in p.checked and not (r and r.get("auto"))
+    ]
+    report.update(
+        finished=time.strftime("%Y-%m-%d %H:%M"),
+        reviews=len(p.queue),
+        resolved=sum(1 for r in final if r and r.get("auto")),
+        open=left,
+        machine_edits=sum(len(v) for v in p.astra.values()),
+        montage_seconds=round(sum(b - a for a, b in p.spans) / p.rate, 1),
+    )
+    out = root / "cierre.json"
+    if out.exists():  # keep what earlier passes did
+        try:
+            old = json.loads(out.read_text(encoding="utf-8"))
+            report["previous"] = [*old.pop("previous", []), old]
+        except ValueError:
+            pass
+    out.write_text(json.dumps(report, ensure_ascii=False, indent=1), encoding="utf-8")
+    log(f"listo: {report['resolved']} resueltos, {len(left)} abiertos, montaje de {report['montage_seconds']} s")
+    return report
+
+
+if __name__ == "__main__":
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("project", type=Path)
+    ap.add_argument("--rounds", type=int, default=3)
+    ap.add_argument("--workers", type=int, default=3)
+    ap.add_argument("--no-story", action="store_true")
+    args = ap.parse_args()
+    run(args.project, args.rounds, args.workers, not args.no_story,
+        log=lambda m: print(time.strftime("%H:%M:%S"), m, flush=True))
