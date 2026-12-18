@@ -484,7 +484,6 @@ function App({ bridge }) {
     setSel([a, b]);
     setClip([Math.max(view[0], a), Math.min(view[1], b)]);
     settle();
-    mode("raw");
   }
   // Replies and events can arrive out of order: keep only the newest snapshot.
   function adopt(d) {
@@ -671,7 +670,7 @@ function App({ bridge }) {
     if (b <= a) return;
     setSel([a, b]);
     setClip([a, b]);
-    if (action === "cut") mode("raw");
+    // The version stays as chosen: crudo only by clicking inside a cut, A, or A→B.
     change([action, a, b]);
   }
   function soften() {
