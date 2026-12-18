@@ -7,7 +7,7 @@ import numpy as np
 import soundfile as sf
 
 from narracut.studio import collab
-from narracut.studio.engine import Project
+from narracut.studio.engine import Project, duration, kept_between
 
 
 class CollabTests(unittest.TestCase):
@@ -84,6 +84,36 @@ class CollabTests(unittest.TestCase):
         self.assertEqual(luis.astra, {"0": [(1200, 1300)]})
         self.assertEqual(luis.checked["0"][2], "Revisado")
         self.assertEqual(collab.load(self.tmp, ana.key, ana.base)["checked"], luis.checked)
+
+    def test_presence_lines_travel_and_expire(self):
+        collab.write_presence(self.folder, "María", "key-1", 12345, True, [12000, 13000])
+        collab.write_presence(self.folder, "Luis", "key-1", None, False)
+        collab.write_presence(self.folder, "Otra obra", "key-2", 999, True)
+        peers = collab.read_presence(self.folder, "key-1", exclude="Ana")
+        self.assertEqual(
+            peers,
+            [
+                {
+                    "author": "María",
+                    "pos": 12345,
+                    "playing": True,
+                    "sel": [12000, 13000],
+                    "time": peers[0]["time"],
+                }
+            ],
+        )
+        stale = collab.read_presence(
+            self.folder, "key-1", exclude="Ana", now=peers[0]["time"] + 31
+        )
+        self.assertEqual(stale, [])
+        self.assertEqual(collab.presence_path(self.folder, "María").name, "María.presence.json")
+
+    def test_kept_between_matches_the_whole_list_sum(self):
+        spans = [(0, 100), (300, 700), (900, 48000)]
+        for a, b in [(0, 48000), (50, 350), (100, 300), (699, 901), (48000, 48000), (200, 200)]:
+            self.assertEqual(
+                kept_between(spans, a, b), duration(spans, b) - duration(spans, a), (a, b)
+            )
 
     def test_names_are_safe_file_names(self):
         self.assertEqual(collab.slug(collab.clean(" María José ")), "María_José")

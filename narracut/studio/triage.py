@@ -10,7 +10,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import astra, memory
-from .engine import Project
+from .engine import Project, kept_between
 
 VERSION = "paired-v5"  # v5: YouTube recap criteria; exact restores as well as cuts
 ROOT = astra.HOME / "triage"
@@ -76,7 +76,7 @@ def suggested(p, i, result):
     cuts = []
     for a, b in result.get("precisos") or []:
         a, b = max(l, int(a)), min(r, int(b))
-        kept = sum(max(0, min(b, y) - max(a, x)) for x, y in p.spans)
+        kept = kept_between(p.spans, a, b)
         # Still to do: a cut over mostly kept audio, a restore over mostly removed audio.
         if b > a and (kept * 2 < b - a if restore else kept * 2 >= b - a):
             cuts.append((a, b))

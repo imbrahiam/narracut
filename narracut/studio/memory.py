@@ -7,7 +7,7 @@ from pathlib import Path
 import numpy as np
 import soundfile as sf
 
-from .engine import duration
+from .engine import kept_between
 
 HOME = Path.home() / ".narracut" / "studio" / "learning"
 
@@ -95,20 +95,18 @@ def sync(p):
         )
         add(a, b, action, r if abs(t - a) < p.rate * 3 else "libre")
     for a, b in p.breaths:
-        if duration(p.spans, b) - duration(p.spans, a) == b - a:
+        if kept_between(p.spans, a, b) == b - a:
             add(a, b, "atenuar sin acortar la pausa", "inhalación aislada")
     for index in p.checked:
         a, b, reason, _ = p.queue[int(index)]
         if b == a:
             end = min(p.total, a + p.rate // 2)
-            if duration(p.spans, end) - duration(p.spans, a) == duration(
-                p.base, end
-            ) - duration(p.base, a):
+            if kept_between(p.spans, a, end) == kept_between(p.base, a, end):
                 add(a, b, "mantener montaje", reason)
         elif (
             b > a
-            and duration(p.spans, b) - duration(p.spans, a) == b - a
-            and duration(p.base, b) - duration(p.base, a) == b - a
+            and kept_between(p.spans, a, b) == b - a
+            and kept_between(p.base, a, b) == b - a
         ):
             add(a, b, "conservar", reason)
     if entries != old:

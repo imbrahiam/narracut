@@ -4,6 +4,7 @@ import csv
 import hashlib
 import json
 import os
+from bisect import bisect_right
 from functools import lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -43,6 +44,21 @@ def modify(spans, a, b, keep):
 
 def duration(spans, t):
     return sum(max(0, min(y, t) - x) for x, y in spans)
+
+
+def kept_between(spans, a, b):
+    """Kept samples inside [a, b) in O(log n): the whole-list sum made every
+    signature, suggestion and learning check scan every span of a heavy montage."""
+    if b <= a or not spans:
+        return 0
+    i = bisect_right(spans, (a, float("inf"))) - 1
+    if i < 0:
+        i = 0
+    total = 0
+    while i < len(spans) and spans[i][0] < b:
+        total += max(0, min(spans[i][1], b) - max(spans[i][0], a))
+        i += 1
+    return total
 
 
 def soften(data, start, rate, breaths):
@@ -475,12 +491,21 @@ class Project:
         spans = self.base
         root = Path(self.origin)
         auto = root / "automatico.json"
+        stamp = None
         cuts = []
         if root.is_dir() and auto.is_file():
+            stat = auto.stat()
+            stamp = (stat.st_mtime_ns, stat.st_size)
             cuts += [tuple(c) for c in read(auto)["cuts"]]
         cuts += [c for v in self.astra.values() for c in v]
+        # Replaying every machine cut over every span on each edit was a second or
+        # more on a heavy montage; the inputs rarely change between edits.
+        key = (tuple(self.base), stamp, tuple(tuple(c) for c in cuts))
+        if getattr(self, "_machine_base_key", None) == key:
+            return self._machine_base
         for c in cuts:
             spans = modify(spans, int(c[0]), int(c[1]), len(c) > 2 and bool(c[2]))
+        self._machine_base_key, self._machine_base = key, spans
         return spans
 
     def breath(self, a, b, enabled=True):

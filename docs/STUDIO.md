@@ -55,6 +55,20 @@ El botón de personas de la cabecera activa la colaboración en un montaje con c
 
 Sona lee los registros cada segundo, más o menos, y repite todos los cambios en el mismo orden, de modo que todos ven el mismo montaje. Al llegar un cambio ajeno muestra quién lo hizo. Cmd/Ctrl+Z deshace tu último cambio sin tocar los de los demás. En el historial puedes deshacer cualquier cambio o volver al montaje tal como quedó tras uno. Las dos acciones añaden un cambio nuevo y nunca borran nada, así que también se pueden deshacer. Si dos personas editan el mismo audio sin haber visto el cambio de la otra, queda el último y el historial lo marca como simultáneo. Conviene que solo una persona active la revisión automática de Astra, para no pagar dos escuchas del mismo aviso.
 
+Cada corte termina con su línea ya escrita y confirmada en disco (`fsync`) en tu `<nombre>.jsonl`: ese archivo es el punto de control. `<nombre>.studio.json` es solo tu vista local y se reconstruye repitiendo los registros, así que si un equipo pierde ese archivo no pierde nada.
+
+Mientras colaboras, Sona publica dónde estás escuchando en tu `<nombre>.presence.json` y la onda dibuja la línea de cada compañero en su color, con su nombre; si está reproduciendo, la línea se mueve con él. Al salir del proyecto la línea se borra.
+
+### Preparar otro equipo (o darle las instrucciones a su agente)
+
+La carpeta del montaje conserva el mismo nombre en todos los equipos y se comparte entera; la ruta completa puede diferir. La identidad del proyecto no depende de la ruta ni del nombre de la carpeta, sino de la huella del crudo, el plan y la cola, así que dos copias con el mismo contenido son el mismo proyecto.
+
+1. Instala Sona desde *Releases* (o clona el repositorio y ejecuta `uv sync --locked --extra studio` con Python 3.12 y FFmpeg).
+2. Sincroniza la carpeta del montaje completa, incluida `colaboracion/` con sus `<nombre>.jsonl`. No edites esos archivos a mano.
+3. Copia el crudo exacto. Si `draft/raw.json` apunta a una ruta que no existe ahí, Sona pide localizarlo al abrir y comprueba que la huella (`source_sha256`) coincida.
+4. Abre el montaje, pulsa el botón de personas y escribe tu nombre. Viene sugerido el nombre de la máquina; cámbialo por uno propio y único: firma tu `<nombre>.jsonl`, tu vista `<nombre>.studio.json` y tu línea de escucha. Un agente puede fijarlo sin interfaz con `uv run python -c "from narracut.studio.collab import save_name; save_name('Tu nombre')"`, que lo guarda en `~/.narracut/studio/autor.json` de ese equipo.
+5. Haz un corte cualquiera y comprueba que aparece tu `colaboracion/<tu nombre>.jsonl` y que al compañero le llega en segundos. A partir de ahí todo corte de cada uno se reconstruye en los demás desde los registros.
+
 ## Editar y exportar
 
 Pulsa una fila de Revisiones para escucharla desde su marca de inicio hasta el final indicado con el zoom actual. Si la vista abarca más de ocho segundos y sobra espacio alrededor de la revisión, Sona acerca la onda con un segundo de contexto a cada lado. El subrayado violeta en la onda y la línea del mismo color en la fila identifican la revisión activa. Otro clic pausa la escucha. Si el fragmento ya está descartado, oirás el crudo. Las banderas de la miniatura encuadran la zona sin iniciar la reproducción.
@@ -65,7 +79,7 @@ Si la prioridad solo tiene una marca de inicio, se escuchan hasta cuatro segundo
 
 Pulsa las tijeras junto a Revisiones para buscar cualquier descarte, incluso los que son demasiado pequeños para distinguirse en la onda. Un clic en la onda solo coloca el cursor, sin reproducir. Espacio reproduce desde ahí: en audio conservado hasta el próximo corte o el borde visible, y en un descarte la parte visible del crudo. A reproduce el crudo y B permite escuchar el empalme con hasta un segundo de contexto a cada lado cuando la selección está descartada.
 
-Arrastra cualquiera de los bordes ámbar para ampliar o acortar un descarte. Esc cancela el arrastre. Soltarlo guarda un solo cambio. Al modificar un corte original, Sona conserva ejemplos locales del lado corregido y la duración para orientar escuchas similares. Deshacer también actualiza estos ejemplos.
+Arrastra cualquiera de los bordes ámbar para ampliar o acortar un descarte. Esc cancela el arrastre. Soltarlo guarda un solo cambio. Al modificar un corte original, Sona conserva ejemplos locales del lado corregido y la duración para orientar escuchas similares. Deshacer también actualiza estos ejemplos. Si antes colocaste el cursor en el punto del error, ese punto es magnético durante el arrastre: al acercarte (unos 12 píxeles) el borde se pega a él y el corte llega justo hasta ahí; si sigues arrastrando más allá, el borde queda libre y corta —o recupera— todo lo que cruce, incluidos otros cortes, en el mismo cambio. Sabemos lo que hacemos, y deshacer revierte el arrastre entero.
 
 En cada revisión con resultado, Astra indica su criterio. Si recomienda cortar o recuperar y el intervalo completo es compatible con el montaje y está visible, el botón de acción aplica esa acción y completa la revisión. Mantener confirma el estado actual. En marcas puntuales o ambiguas, delimita el audio manualmente. Cambiar el montaje solo invalida escuchas afectadas.
 

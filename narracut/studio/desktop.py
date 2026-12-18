@@ -121,6 +121,13 @@ class Bridge(QObject):
         self.paused = False  # pause is per session; only "auto" is saved
         self.revision = 0  # orders state snapshots sent by replies and events
         self.dirty = False
+        self.presence = {"pos": None, "playing": False, "sel": [0, 0]}
+        self.presence_dirty = False
+        self.presence_at = 0.0
+        self.peers = []
+        self.learn_lock = threading.Lock()
+        self.learn_again = False
+        self.learn_thread = None
         self.restored = None
         self.failure = ""
         self.job = ""
@@ -135,11 +142,99 @@ class Bridge(QObject):
     def notify_scheme(self, scheme):
         self.send("appearance", scheme.name.lower())
 
+    def set_presence(self, pos="keep", playing=None, sel=None, force=False):
+        """Where this person is listening, for the others' lines. Writes are throttled
+        (a synced folder feels every one); state changes and pauses go out at once.
+        pos=None clears the line (leaving the project); omit it to keep the place."""
+        if pos != "keep":
+            self.presence["pos"] = pos
+        if playing is not None:
+            self.presence["playing"] = playing
+        if sel is not None:
+            self.presence["sel"] = list(sel)
+        self.presence_dirty = True
+        now = time.time()
+        if force or now - self.presence_at >= 1.5:
+            self.flush_presence()
+
+    def flush_presence(self):
+        p = self.p
+        if p is None or p.collab is None:
+            return
+        try:
+            collab.write_presence(
+                p.collab.folder,
+                p.collab.author,
+                p.key,
+                self.presence["pos"],
+                self.presence["playing"],
+                self.presence["sel"],
+            )
+        except OSError:
+            return  # presence is a courtesy line, never a reason to fail an edit
+        self.presence_dirty = False
+        self.presence_at = time.time()
+
+    def poll_presence(self):
+        p = self.p
+        if p is None or p.collab is None:
+            return
+        now = time.time()
+        if self.presence_dirty and now - self.presence_at >= 1.5:
+            self.flush_presence()
+        elif self.presence["pos"] is not None and now - self.presence_at >= 10:
+            self.flush_presence()  # heartbeat, so a paused line does not expire
+        try:
+            peers = collab.read_presence(p.collab.folder, p.key, exclude=p.collab.author)
+        except OSError:
+            return
+        shown = [(x["author"], x["pos"], x["playing"], tuple(x["sel"] or ())) for x in peers]
+        current = [
+            (x["author"], x["pos"], x["playing"], tuple(x["sel"] or ())) for x in self.peers
+        ]
+        if shown != current:
+            self.peers = peers
+            self.send("presence", peers)
+
+    def learn_async(self):
+        """Learning examples derive from the saved edit (the checkpoint is already
+        durable), so they never hold up the reply that finishes a cut."""
+        if not self.learn_lock.acquire(blocking=False):
+            self.learn_again = True
+            return
+
+        def run():
+            try:
+                while True:
+                    self.learn_again = False
+                    if self.p is None:
+                        break
+                    try:
+                        memory.sync(copy(self.p))
+                    except (OSError, ValueError, RuntimeError, AttributeError) as exc:
+                        self.send(
+                            "error", f"Guardado. No se pudo actualizar el aprendizaje · {exc}"
+                        )
+                    if not self.learn_again or self.p is None:
+                        break
+            finally:
+                self.learn_lock.release()
+
+        self.learn_thread = threading.Thread(target=run, daemon=True)
+        self.learn_thread.start()
+
+    def learn_wait(self, seconds=0.25):
+        # Learning usually finishes at once; on a heavy file it continues in the
+        # background instead of holding the cut's reply, and the next edit re-syncs.
+        if self.learn_thread is not None:
+            self.learn_thread.join(seconds)
+
     def poll_tasks(self):
         if self.p is None:
             return
         if self.p.collab is not None and not self.loader:
             self.merge_remote()
+            self.poll_presence()
         rows = activity.tasks(self.p.source, self.since, getattr(self.p, "sha", None))
         if rows != self.external:
             self.external = rows
@@ -187,6 +282,9 @@ class Bridge(QObject):
         if self.worker:
             raise ValueError("Espera a que termine el proceso actual.")
         self.stop()
+        self.set_presence(pos=None, playing=False, force=True)
+        self.peers = []
+        self.send("presence", [])
         self.poll.stop()
         if self.indexer:
             self.indexer.requestInterruption()
@@ -322,6 +420,9 @@ class Bridge(QObject):
         self.paused = False
         self.index = None
         self.p = p
+        self.presence = {"pos": None, "playing": False, "sel": [0, 0]}
+        self.presence_dirty = False
+        self.peers = []
         self.restored = None
         self.failure = ""
         self.meta = astra.HOME / "projects" / (p.key + ".json")
@@ -497,12 +598,14 @@ class Bridge(QObject):
 
     def stop(self):
         if self.player:
+            at = self.player.pos
             self.player.finished.disconnect(self.finished_play)
             self.player.value.disconnect(self.position)
             self.player.requestInterruption()
             self.player.wait()
             self.player.deleteLater()
             self.player = None
+            self.set_presence(pos=at, playing=False, force=True)
         self.send("playing", False)
 
     def playback(self, args):
@@ -528,6 +631,7 @@ class Bridge(QObject):
         device = output.resolve()
         speed = getattr(self, "speed", 1.0)
         self.playing_args = [a, b, target, *options]
+        self.set_presence(pos=a, playing=True, force=True)
         job = self.player = Job(
             lambda j: play(j, source, rate, spans, a, b, repeat_from, breaths, device, speed)
         )
@@ -540,10 +644,12 @@ class Bridge(QObject):
 
     def position(self, pos):
         if self.player and self.sender() == self.player:
+            self.set_presence(pos=pos, playing=True)  # throttled inside; poll flushes
             self.send("position", pos)
 
     def finished_play(self):
         if self.player and self.sender() == self.player and self.player.isFinished():
+            self.set_presence(pos=self.player.pos, playing=False, force=True)
             self.player.wait()
             self.player = None
             self.send("playing", False)
@@ -699,14 +805,21 @@ class Bridge(QObject):
             guide = folder / "LEEME.txt"
             if not guide.exists():
                 guide.write_text(
-                    "Cada persona escribe solo su archivo <nombre>.jsonl. No los edites ni los borres:\n"
-                    "son el historial común. Comparte la carpeta del montaje completa (iCloud Drive,\n"
-                    "Dropbox, Syncthing o una unidad de red); cada persona necesita su copia del crudo.\n",
+                    "Cada persona escribe solo sus archivos <nombre>.jsonl (puntos de control:\n"
+                    "cada corte se guarda y se confirma ahí antes de verse en pantalla; no los\n"
+                    "edites ni los borres, son el historial común) y <nombre>.presence.json\n"
+                    "(la línea de dónde está escuchando cada quien). Comparte la carpeta del\n"
+                    "montaje completa, con el mismo nombre de carpeta en cada equipo (iCloud\n"
+                    "Drive, Dropbox, Syncthing o una unidad de red); cada persona necesita su\n"
+                    "copia del crudo con la misma huella. <nombre>.studio.json es solo la vista\n"
+                    "local de cada quien y se reconstruye desde los .jsonl.\n",
                     encoding="utf-8",
                 )
             p.collab = None
             p.collab_undo, p.collab_redo = [], []
             p.attach(collab.Log(folder, name, p.key))
+            self.presence = {"pos": None, "playing": False, "sel": [0, 0]}
+            self.flush_presence()
             self.reviews = triage.results(p)
             return None
         if p.collab is None:
@@ -754,10 +867,7 @@ class Bridge(QObject):
             p.edit_many(cuts, result["accion"] == "restaurar", index=i, machine=True)
             applied = True
         if applied:
-            try:
-                memory.sync(p)
-            except OSError:
-                pass
+            self.learn_async()
             self.reviews = triage.results(p)
         return applied
 
@@ -876,12 +986,8 @@ class Bridge(QObject):
                 p.change(*p.queue[i][:2], index=i)
             else:
                 p.reopen(i, triage.signature(p, i))
-        try:
-            memory.sync(p)
-        except OSError as exc:
-            self.send(
-                "error", f"Guardado. No se pudo actualizar el aprendizaje · {exc}"
-            )
+        self.learn_async()
+        self.learn_wait()
         if op not in ("confirm", "reopen"):
             # Only re-read the affected listening windows, including fade margins.
             changed = [
@@ -944,6 +1050,7 @@ class Bridge(QObject):
                 "stop",
                 "peaks",
                 "drag",
+                "presence",
             ):
                 raise ValueError("Abriendo proyecto…")
             if name == "drag":
@@ -1001,6 +1108,25 @@ class Bridge(QObject):
                     return json.dumps(self.peaks(l, r, w))
             elif name == "play":
                 self.playback(args)
+            elif name == "presence":
+                if p is not None and p.collab is not None and isinstance(args, dict):
+                    pos = args.get("pos")
+                    sel = args.get("sel")
+                    if pos is not None and not (type(pos) is int and 0 <= pos <= p.total):
+                        raise ValueError("Posición de escucha inválida.")
+                    if not (
+                        isinstance(sel, list)
+                        and len(sel) == 2
+                        and all(type(v) is int and 0 <= v <= p.total for v in sel)
+                    ):
+                        sel = None
+                    was = self.presence["playing"]
+                    self.set_presence(
+                        pos=pos,
+                        playing=bool(args.get("playing")),
+                        sel=sel,
+                        force=bool(args.get("playing")) != was or pos is None,
+                    )
             elif name == "pause":
                 current = self.player
                 self.stop()

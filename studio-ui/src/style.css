@@ -609,6 +609,35 @@ h1 {
   width: 1px;
   background: var(--ink);
 }
+/* Where a collaborator is listening: their colour, their name at the top. */
+.peerCursor {
+  position: absolute;
+  top: 28px;
+  bottom: 29px;
+  width: 2px;
+  margin-left: -1px;
+  background: var(--peer);
+  pointer-events: none;
+  z-index: 4;
+}
+.peerCursor.listening {
+  box-shadow: 0 0 0 1px color-mix(in srgb, var(--peer) 35%, transparent);
+}
+.peerCursor span {
+  position: absolute;
+  top: 2px;
+  left: 4px;
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  background: var(--peer);
+  color: #fff;
+  border-radius: 6px;
+  padding: 2px 7px;
+  font-size: 11px;
+  font-weight: 600;
+}
 /* The exact audio Astra asked to cut (striped) or already cut on its own (dashed). */
 .astraCut {
   position: absolute;

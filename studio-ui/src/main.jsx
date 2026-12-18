@@ -296,6 +296,7 @@ function App({ bridge }) {
     [format, formatAs] = useState("mp3"),
     [part, selectionOnly] = useState(false),
     [overview, index] = useState([]),
+    [peers, setPeers] = useState([]),
     [progress, report] = useState(0),
     [loading, busy] = useState(true);
   const last = useRef(),
@@ -309,7 +310,8 @@ function App({ bridge }) {
     timer = useRef(),
     source = useRef(),
     project = useRef(),
-    active = useRef();
+    active = useRef(),
+    presenceAt = useRef(0);
   project.current = p;
   live.current = { view, dialog };
   const item = discard ? null : p?.items[id],
@@ -501,6 +503,7 @@ function App({ bridge }) {
     setBehavior("once");
     audioRange.current = null;
     setPipeline(data?.pipeline || {});
+    setPeers([]);
     set(data);
     busy(false);
     index([]);
@@ -532,6 +535,7 @@ function App({ bridge }) {
   useEffect(() => {
     const event = (raw) => {
       const [name, x] = raw.detail;
+      if (name === "presence") setPeers(x || []);
       if (name === "pipeline") setPipeline(x);
       if (name === "assistant" && x[0] === "selectionError") toast(x[1]);
       if (name === "opening") {
@@ -733,6 +737,17 @@ function App({ bridge }) {
   useEffect(() => {
     if (p && speed !== 1) cmd("speed", speed);
   }, [!!p]);
+  // Tell collaborators where I am listening. While playing, at most every 1.5 s;
+  // any pause or cursor/selection move goes out at once. Backend throttles again.
+  useEffect(() => {
+    if (!p?.collab) return;
+    const frame = pos ?? sel[0];
+    if (frame == null) return;
+    const now = Date.now();
+    if (playing && now - presenceAt.current < 1500) return;
+    presenceAt.current = now;
+    cmd("presence", { pos: frame, sel, playing });
+  }, [pos, sel, playing, p?.collab?.author]);
   // Jump to a time in the version shown: crudo time, or montage time when Montaje is on.
   function goTo(text) {
     const seconds = parseTime(text);
@@ -1042,7 +1057,12 @@ function App({ bridge }) {
               <Icon
                 tip={
                   p.collab
-                    ? "Colaboración · " + p.collab.people.map((x) => x.name).join(", ")
+                    ? "Colaboración · " +
+                      p.collab.people.map((x) => x.name).join(", ") +
+                      (peers.length
+                        ? " · escuchando ahora: " +
+                          peers.map((x) => x.author).join(", ")
+                        : "")
                     : "Colaborar"
                 }
                 aria-pressed={!!p.collab}
@@ -1332,6 +1352,7 @@ function App({ bridge }) {
                   }}
                   pos={file ? null : pos}
                   review={item}
+                  peers={file ? [] : peers}
                 />
                 <div className="brief">
                   <div className="heading">

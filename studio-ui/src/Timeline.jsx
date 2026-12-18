@@ -79,6 +79,9 @@ function beginPaint(canvas, token) {
   ctx.fillStyle = getComputedStyle(canvas).getPropertyValue(token).trim();
   return ctx;
 }
+const PEER_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2"];
+const peerColor = (name) =>
+  PEER_COLORS[[...name].reduce((sum, ch) => sum + ch.codePointAt(0), 0) % PEER_COLORS.length];
 export function Timeline({
   place,
   resizeCut,
@@ -96,6 +99,7 @@ export function Timeline({
   review,
   overview,
   openItem,
+  peers = [],
 }) {
   const ref = useRef(),
     mini = useRef(),
@@ -258,11 +262,27 @@ export function Timeline({
     const low = a === 0 ? 0 : (p.spans.find(([, end]) => end === a)?.[0] ?? a);
     const high =
       b === p.frames ? b : (p.spans.find(([start]) => start === b)?.[1] ?? b);
+    // The cursor spot placed on purpose is magnetic for this drag: about 12 px.
+    const radius = Math.max(
+      16,
+      Math.round((12 * n) / Math.max(1, ref.current.getBoundingClientRect().width)),
+    );
+    const spots = new Set(
+      [
+        pos,
+        sel[1] > sel[0] ? sel[0] : null,
+        sel[1] > sel[0] ? sel[1] : null,
+        sel[1] > sel[0] ? null : sel[0],
+      ].filter((v) => v != null),
+    );
     drag.current = {
       edge: true,
       part,
       side,
       limits: [low, high],
+      magnets: [...spots].map((at) => ({ at, radius })),
+      free: false,
+      lastRaw: part[side],
       origin: e.clientX,
       pointer: e.pointerId,
     };
@@ -272,12 +292,19 @@ export function Timeline({
     const offset = Math.round(
       ((e.clientX - d.origin) * n) / ref.current.getBoundingClientRect().width,
     );
-    return moveEdge(
-      d.part,
-      d.side,
-      clamp(d.part[d.side] + offset, l, r),
-      d.limits,
-    );
+    const raw = clamp(d.part[d.side] + offset, l, r);
+    // Passing a magnetic spot frees the edge for the rest of this drag.
+    if (
+      d.magnets?.some(
+        ({ at }) => (d.lastRaw < at && raw >= at) || (d.lastRaw > at && raw <= at),
+      )
+    )
+      d.free = true;
+    d.lastRaw = raw;
+    return moveEdge(d.part, d.side, raw, d.limits, {
+      magnets: d.magnets || [],
+      free: !!d.free,
+    });
   }
   function clearDrag() {
     drag.current = null;
@@ -503,6 +530,22 @@ export function Timeline({
             ),
         )}
         <Cursor frame={pos ?? sel[0]} l={l} n={n} />
+        {peers
+          .filter((peer) => peer.pos >= l && peer.pos <= r)
+          .map((peer) => (
+            <div
+              key={peer.author}
+              className={"peerCursor" + (peer.playing ? " listening" : "")}
+              style={{ left: x(peer.pos) + "%", "--peer": peerColor(peer.author) }}
+              title={
+                peer.author +
+                (peer.playing ? " · escuchando · " : " · en ") +
+                time(peer.pos / p.rate, true)
+              }
+            >
+              <span>{peer.author}</span>
+            </div>
+          ))}
       </div>
       <div className="mini">
         <canvas

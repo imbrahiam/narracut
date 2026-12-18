@@ -40,12 +40,28 @@ export function centered(item, project, width) {
   return [left, left + width];
 }
 
-// A cut edge consumes or returns only the samples it passes.
-export function moveEdge([a, b], side, frame, [low, high]) {
-  const next =
-    side === 0
-      ? Math.max(low, Math.min(b - 1, frame))
-      : Math.min(high, Math.max(a + 1, frame));
+// A cut edge consumes or returns only the samples it passes. With a magnet (the
+// cursor spot the editor placed on purpose) the edge sticks to it when the pointer
+// passes close, and the corridor towards a magnet beyond the usual limits is open
+// so the stick can be reached. Once the drag has passed the magnet (`free`, set by
+// the timeline), the edge goes wherever the pointer goes, cutting or restoring
+// everything in between — the editor asked for exactly that, one undoable step.
+export function moveEdge([a, b], side, frame, [low, high], options = {}) {
+  const { magnets = [], free = false } = options || {};
+  let lo = free ? 0 : low,
+    hi = free ? Infinity : high;
+  if (!free)
+    for (const { at, radius } of magnets) {
+      if (at > hi && frame > hi) hi = Math.max(hi, at - radius);
+      if (at < lo && frame < lo) lo = Math.min(lo, at + radius);
+    }
+  let next = Math.max(lo, Math.min(hi, frame));
+  let snapped = null;
+  for (const { at, radius } of magnets)
+    if (Math.abs(frame - at) <= radius && (snapped === null || Math.abs(frame - at) < Math.abs(frame - snapped)))
+      snapped = at;
+  if (snapped !== null) next = snapped;
+  next = side === 0 ? Math.max(0, Math.min(b - 1, next)) : Math.max(a + 1, next);
   const old = side === 0 ? a : b;
   return {
     range: side === 0 ? [next, b] : [a, next],

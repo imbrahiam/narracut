@@ -32,13 +32,23 @@ export function Collab({ p, cmd, adopt }) {
         <p className="explain">
           Cada persona guarda sus cambios en su propio archivo dentro de la carpeta
           colaboracion del montaje, así nadie pisa el trabajo de otro. Comparte la carpeta
-          del montaje con iCloud Drive, Dropbox o Syncthing; cada persona necesita su copia
-          del crudo. Los cambios de los demás aparecen solos en unos segundos.
+          del montaje con iCloud Drive, Dropbox o Syncthing, con el mismo nombre de carpeta
+          en cada equipo; cada persona necesita su copia del crudo. Los cambios de los demás
+          aparecen solos en unos segundos, y su línea marca dónde está escuchando cada quien.
         </p>
         <label>
           Tu nombre
-          <input value={name} maxLength={40} onChange={(e) => setName(e.target.value)} />
+          <input
+            value={name}
+            maxLength={40}
+            placeholder="Nombre de esta máquina"
+            onChange={(e) => setName(e.target.value)}
+          />
         </label>
+        <p className="explain">
+          Viene sugerido el nombre de esta máquina. Usa un nombre propio si otro equipo
+          podría llamarse igual: firma tus archivos y el historial.
+        </p>
         <Button type="submit" disabled={!name.trim() || p.manual}>
           Activar colaboración
         </Button>

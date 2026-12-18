@@ -27,6 +27,32 @@ test("edge drag changes only the delta and preserves one sample", () => {
   assert.deepEqual(a(1, 124).delta, ["restore", 124, 200]);
   assert.equal(a(1, 200).delta, null);
 });
+test("a placed cursor is magnetic, and passing it frees the edge", () => {
+  const magnet = [{ at: 270, radius: 10 }];
+  // Close to the spot: the edge sticks to it, past the old limit of 230.
+  assert.deepEqual(moveEdge([100, 200], 1, 266, [50, 230], { magnets: magnet }), {
+    range: [100, 270],
+    delta: ["cut", 200, 270],
+  });
+  // The corridor towards a magnet beyond the limit is open.
+  assert.deepEqual(moveEdge([100, 200], 1, 245, [50, 230], { magnets: magnet }).range, [
+    100, 245,
+  ]);
+  // Without passing the magnet, going far beyond it still stops at the corridor.
+  assert.equal(moveEdge([100, 200], 1, 400, [50, 230], { magnets: magnet }).range[1], 260);
+  // Once past it, the drag is free: cut through everything in between.
+  assert.deepEqual(
+    moveEdge([100, 200], 1, 400, [50, 230], { magnets: magnet, free: true }).delta,
+    ["cut", 200, 400],
+  );
+  // Free to the left restores through neighbouring cuts, still one sample at least.
+  assert.deepEqual(
+    moveEdge([100, 200], 0, 40, [50, 230], { magnets: [{ at: 60, radius: 5 }], free: true })
+      .delta,
+    ["cut", 40, 100],
+  );
+  assert.deepEqual(moveEdge([100, 200], 0, 500, [50, 230], { free: true }).range, [199, 200]);
+});
 test("a suggestion edits only a clearly bounded, compatible range", () => {
   const i = { a: 100, b: 200, status: "human", review: { accion: "cortar" } };
   assert.equal(advice(i, [[0, 220]]).action, "discardReview");
