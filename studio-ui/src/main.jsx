@@ -832,6 +832,14 @@ function App({ bridge }) {
       }
     });
   }
+  function saveAs() {
+    cmd("saveas").then((d) => {
+      if (d) {
+        adopt(d);
+        if (d.saved) toast("Proyecto guardado · " + d.name);
+      }
+    });
+  }
   function auto(on) {
     cmd("auto", on).then(adopt);
     show("");
@@ -972,8 +980,12 @@ function App({ bridge }) {
             <DropdownMenuSeparator />
             <DropdownMenuItem onSelect={goSave}>
               <Save />
-              Guardar proyecto como…{" "}
+              Guardar{" "}
               <kbd>{navigator.platform.includes("Mac") ? "⌘ S" : "Ctrl S"}</kbd>
+            </DropdownMenuItem>
+            <DropdownMenuItem onSelect={saveAs}>
+              <Save />
+              Guardar proyecto como…
             </DropdownMenuItem>
             <DropdownMenuItem onSelect={() => modal("keys")}>
               <Keyboard />
@@ -1047,7 +1059,12 @@ function App({ bridge }) {
               <Icon tip="Buscar · ⌘ / Ctrl K" onClick={() => openSearch("all")}>
                 <Search />
               </Icon>
-              <Icon tip="Guardar proyecto como…" onClick={goSave}>
+              <Icon
+                tip={
+                  "Guardar · " + (navigator.platform.includes("Mac") ? "⌘" : "Ctrl") + " S"
+                }
+                onClick={goSave}
+              >
                 <Save />
               </Icon>
               <Icon tip="Exportaciones" onClick={() => modal("exports")}>

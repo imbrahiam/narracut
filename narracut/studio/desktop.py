@@ -1199,16 +1199,22 @@ class Bridge(QObject):
                     self.start_auto()
                 elif self.job in ("astra", "scan"):
                     self.cancel.set()
-            elif name == "save":
-                path = QFileDialog.getSaveFileName(
-                    self.view,
-                    "Guardar proyecto",
-                    p.source.stem + ".ncut",
-                    "Sona (*.ncut)",
-                )[0]
-                if not path:
-                    return "null"
-                if path:
+            elif name in ("save", "saveas"):
+                # Ctrl+S saves in place, writing the current state even when the
+                # last edit already autocommitted. Only a project that has no
+                # .ncut yet (or an explicit save-as) asks where to put it.
+                if name == "save" and p.file.suffix.lower() == ".ncut":
+                    p.commit(p.spans, p.checked, p.breaths, p.reopened, p.astra)
+                    self.remember(p.file.resolve())
+                else:
+                    path = QFileDialog.getSaveFileName(
+                        self.view,
+                        "Guardar proyecto",
+                        p.source.stem + ".ncut",
+                        "Sona (*.ncut)",
+                    )[0]
+                    if not path:
+                        return "null"
                     new = Path(path)
                     if new.suffix.lower() != ".ncut":
                         new = Path(path + ".ncut")
@@ -1218,11 +1224,11 @@ class Bridge(QObject):
                     if new != p.file:
                         p.file, p.version = new, None
                     try:
-                        p.commit(p.spans, p.checked)
+                        p.commit(p.spans, p.checked, p.breaths, p.reopened, p.astra)
                     except OSError:
                         p.file, p.version = old
                         raise
-                self.remember(new.resolve())
+                    self.remember(new.resolve())
             elif name == "export":
                 fmt, l, r = args
                 if fmt not in ("wav", "flac", "mp3") or not 0 <= l < r <= p.total:
@@ -1256,7 +1262,7 @@ class Bridge(QObject):
                 self.stop()
             return (
                 json.dumps(self.state())
-                if name in ("change", "save", "auto", "hold", "collab")
+                if name in ("change", "save", "saveas", "auto", "hold", "collab")
                 else "null"
             )
         except (
