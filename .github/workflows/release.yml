@@ -4,6 +4,10 @@ on:
   push:
     tags: ["v*"]
   workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to attach the builds to (empty to only build)
+        required: false
 
 permissions:
   contents: write
@@ -24,12 +28,15 @@ jobs:
       - uses: astral-sh/setup-uv@v6
       - name: Install
         run: uv sync --locked --extra studio --python 3.12
+      - name: Check from source
+        run: uv run --locked --extra studio python -c "import platform, sys; print(sys.version, platform.machine()); import narracut.studio.desktop as d; from narracut.studio import peaks; print('native', peaks._native is not None)"
       - name: Build
         run: uv run --locked --extra studio --with pyinstaller pyinstaller --noconfirm packaging/sona.spec
       - name: Smoke test
         shell: pwsh
         run: |
-          $p = Start-Process dist/Sona/Sona.exe -ArgumentList "--check" -Wait -PassThru
+          $p = Start-Process dist/Sona/Sona.exe -ArgumentList "--check" -PassThru
+          if (-not $p.WaitForExit(120000)) { $p.Kill(); Write-Error "Sona --check did not finish"; exit 1 }
           if ($p.ExitCode -ne 0) { exit 1 }
       - name: Zip
         shell: pwsh
@@ -39,7 +46,7 @@ jobs:
           name: Sona-windows-${{ matrix.arch }}
           path: Sona-windows-${{ matrix.arch }}.zip
       - name: Attach to release
-        if: startsWith(github.ref, 'refs/tags/')
+        if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload ${{ github.ref_name }} Sona-windows-${{ matrix.arch }}.zip --clobber
+        run: gh release upload ${{ inputs.tag || github.ref_name }} Sona-windows-${{ matrix.arch }}.zip --clobber
