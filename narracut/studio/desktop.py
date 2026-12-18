@@ -327,9 +327,16 @@ class Bridge(QObject):
 
     def remember(self, path):
         try:
-            library.update(
-                astra.HOME, path, path.stem if path.suffix else self.p.source.stem
+            # A montage folder names the project (the raw inside it is often just
+            # "input.wav"); a loose file or .ncut names itself.
+            name = (
+                path.name
+                if path.is_dir()
+                else path.stem
+                if path.suffix
+                else self.p.source.stem
             )
+            library.update(astra.HOME, path, name)
         except OSError as exc:
             self.send("error", f"No se pudo actualizar Recientes · {exc}")
 
@@ -599,7 +606,13 @@ class Bridge(QObject):
             "projectPath": str(p.file)
             if p.file.suffix.lower() == ".ncut"
             else p.origin,
-            "name": p.file.stem if p.file.suffix == ".ncut" else p.source.stem,
+            "name": (
+                p.file.stem
+                if p.file.suffix.lower() == ".ncut"
+                else Path(p.origin).name
+                if Path(p.origin).is_dir()
+                else p.source.stem
+            ),
             "path": str(p.file),
             "saved": p.file.exists(),
             "rate": p.rate,

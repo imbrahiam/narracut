@@ -164,6 +164,11 @@ class BridgeCollab(unittest.TestCase):
         b.change(["cut", 100, 200])
         b.collaboration(["enable", "Ana"])
         self.assertEqual(b.state()["collab"]["author"], "Ana")
+        self.assertEqual(b.state()["name"], "obra")  # the folder, not the raw's "input"
+        with patch.object(desktop.astra, "HOME", tmp / "home"):
+            b.remember(root)
+            rows = json.loads((tmp / "home" / "library.json").read_text())
+        self.assertEqual(rows[0]["name"], "obra")
         luis = Project(root)
         luis.attach(collab.Log(root / collab.FOLDER, "Luis", luis.key))
         self.assertEqual(luis.spans, [(0, 100), (200, 48000)])
