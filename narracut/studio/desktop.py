@@ -126,6 +126,7 @@ class Bridge(QObject):
         self.presence_dirty = False
         self.presence_at = 0.0
         self.resume = None  # last listening frame of this project, restored on open
+        self.covered = None  # furthest frame ever reached: the split starts here
         self.resume_at = 0.0
         self.peers = []
         self.learn_lock = threading.Lock()
@@ -147,10 +148,13 @@ class Bridge(QObject):
 
     def remember_resume(self, pos, force=False):
         """Last listening frame of this project, saved (throttled) with its meta so
-        reopening the project puts the cursor back where listening stopped."""
+        reopening the project puts the cursor back where listening stopped. The
+        furthest frame ever reached is kept separately: jumping back to listen
+        again must not pull the split's starting point backwards."""
         if self.p is None or type(pos) is not int or not 0 <= pos <= self.p.total:
             return
         self.resume = pos
+        self.covered = max(self.covered or 0, pos)
         now = time.time()
         if (force or now - self.resume_at >= 5) and getattr(self, "meta", None) is not None:
             self.resume_at = now
@@ -459,6 +463,13 @@ class Bridge(QObject):
         data = read(self.meta) if self.meta.exists() else {}
         saved = data.get("resume")
         self.resume = saved if type(saved) is int and 0 <= saved <= p.total else None
+        covered = data.get("covered")
+        marks = [
+            v
+            for v in (saved, covered)
+            if type(v) is int and 0 <= v <= p.total
+        ]
+        self.covered = max(marks, default=None)
         self.resume_at = 0.0
         self.auto = data.get("auto", False)
         self.awaiting = False
@@ -522,6 +533,8 @@ class Bridge(QObject):
         }
         if self.resume is not None:
             data["resume"] = self.resume
+        if self.covered is not None:
+            data["covered"] = self.covered
         temp.write_text(json.dumps(data))
         temp.replace(self.meta)
 
@@ -634,7 +647,7 @@ class Bridge(QObject):
             if name.strip().lower() not in ("astra", "sona")
         )
         names += missing
-        frontier = self.resume or 0
+        frontier = max(self.covered or 0, self.resume or 0)
         for peer in self.peers:
             frontier = max(frontier, peer["pos"])
         for i, (_, b, *_) in enumerate(p.queue):

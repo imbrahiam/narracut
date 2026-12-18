@@ -193,6 +193,10 @@ class BridgeCollab(unittest.TestCase):
         zones = b.state()["collab"]["territories"]
         self.assertEqual((zones[0]["a"], zones[0]["b"]), (41000, 44500))
         self.assertEqual((zones[1]["a"], zones[1]["b"]), (44500, 48000))
+        # Listening back at an earlier fragment does not pull coverage backwards.
+        b.remember_resume(100, force=True)
+        self.assertEqual(json.loads(b.meta.read_text())["covered"], 41000)
+        self.assertEqual(b.state()["collab"]["territories"][0]["a"], 41000)
         self.assertEqual(desktop.own_session(root).name, "Ana.studio.json")
         again = desktop.join(Project(root, session=desktop.own_session(root)))
         self.assertEqual(again.spans, b.p.spans)
