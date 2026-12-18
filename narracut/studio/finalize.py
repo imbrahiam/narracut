@@ -208,10 +208,13 @@ def passes(root, p, report, rounds, workers, use_story, log):
                 break
             errors = listen_all(p, todo, workers, log)
             left = [i for i in todo if not triage.cached(p, i)]
-            if errors and left:
-                raise Paused(f"{len(left)} avisos sin escuchar ({errors[-1][1]})")
             p.merge()  # what people changed in Sona meanwhile, confirmations included
-            applied = accept(p, rounds)
+            applied = accept(p, rounds)  # what was heard counts even if Astra stops now
+            if errors and left:
+                report["rounds"].append({"stage": label, "listened": len(todo) - len(left),
+                                         "errors": len(errors), "applied": applied})
+                raise Paused(f"{len(left)} avisos sin escuchar ({errors[-1][1]}); "
+                             f"{len(applied)} editados antes de pausar")
             log(f"{label} {n + 1}: {len(applied)} avisos editados")
             report["rounds"].append({"stage": label, "listened": len(todo), "errors": len(errors),
                                      "applied": applied})
