@@ -602,7 +602,8 @@ function App({ bridge }) {
     return () => window.removeEventListener("studio", event);
   }, []);
   useEffect(() => {
-    if (!p || discard) return;
+    // Changes that arrive while listening (Astra, collaborators) never stop playback.
+    if (!p || discard || playing || audioRange.current) return;
     if (tab === "pending" && !p.items.some((i) => i.status === "pending")) {
       switchTab("human");
       return;
