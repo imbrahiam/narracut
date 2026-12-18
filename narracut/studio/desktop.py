@@ -526,9 +526,10 @@ class Bridge(QObject):
             raise ValueError("No hay audio en esta selección.")
         breaths = p.breaths if target == "edit" else ()
         device = output.resolve()
+        speed = getattr(self, "speed", 1.0)
         self.playing_args = [a, b, target, *options]
         job = self.player = Job(
-            lambda j: play(j, source, rate, spans, a, b, repeat_from, breaths, device)
+            lambda j: play(j, source, rate, spans, a, b, repeat_from, breaths, device, speed)
         )
         job.pos = a
         job.value.connect(self.position)
@@ -1018,6 +1019,16 @@ class Bridge(QObject):
                     a, b, target, *options = self.playing_args
                     self.playback([max(a, self.player.pos), b, target, *options])
                 return json.dumps({"devices": output.devices(refresh=False), "chosen": output.chosen()})
+            elif name == "speed":
+                from .speed import SPEEDS
+
+                if args not in SPEEDS:
+                    raise ValueError("Velocidad no disponible.")
+                self.speed = float(args)
+                if self.player:
+                    a, b, target, *options = self.playing_args
+                    self.playback([max(a, self.player.pos), b, target, *options])
+                return json.dumps(self.speed)
             elif name == "collab":
                 found = self.collaboration(args)
                 if found is not None:

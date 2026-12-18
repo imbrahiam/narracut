@@ -288,6 +288,7 @@ function App({ bridge }) {
     [clip, setClip] = useState(null),
     [behavior, setBehavior] = useState("once"),
     [ab, setAb] = useState(() => localStorage.getItem("sona.ab") !== "0"),
+    [speed, setSpeed] = useState(() => Number(localStorage.getItem("sona.speed")) || 1),
     [hidden, focus] = useState(false),
     [precise, detail] = useState(false),
     [format, formatAs] = useState("mp3"),
@@ -715,6 +716,21 @@ function App({ bridge }) {
       return start(t, last.at, last.b, last.how, last.origin);
     start(t, ...range, behavior);
   }
+  // Faster listening at the same pitch; remembered, and applied as soon as a project opens.
+  const SPEEDS = [1, 1.25, 1.5, 1.75, 2];
+  const speedLabel = (v) => String(v).replace(".", ",") + "×";
+  function nextSpeed() {
+    const next = SPEEDS[(SPEEDS.indexOf(speed) + 1) % SPEEDS.length];
+    cmd("speed", next).then((v) => {
+      if (v == null) return;
+      localStorage.setItem("sona.speed", String(next));
+      setSpeed(next);
+      toast("Velocidad " + speedLabel(next));
+    });
+  }
+  useEffect(() => {
+    if (p && speed !== 1) cmd("speed", speed);
+  }, [!!p]);
   function toggleAb() {
     localStorage.setItem("sona.ab", ab ? "0" : "1");
     setAb(!ab);
@@ -854,6 +870,7 @@ function App({ bridge }) {
       if (k === "a") compare("raw");
       if (k === "b") compare("edit");
       if (k === "v") toggleAb();
+      if (k === "s") nextSpeed();
       if (k === "escape") reset();
       if (k === "[") cutAt(-1);
       if (k === "]") cutAt(1);
@@ -1083,6 +1100,21 @@ function App({ bridge }) {
                     >
                       <Continuous />
                     </Icon>
+                    <Tooltip>
+                      <TooltipTrigger asChild>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="speed"
+                          aria-label={"Velocidad " + speedLabel(speed) + " · S"}
+                          aria-pressed={speed !== 1}
+                          onClick={nextSpeed}
+                        >
+                          {speedLabel(speed)}
+                        </Button>
+                      </TooltipTrigger>
+                      <TooltipContent sideOffset={5}>Velocidad · S</TooltipContent>
+                    </Tooltip>
                   </div>
                   <div className="end">
                     {discard ? (

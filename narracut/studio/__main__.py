@@ -80,9 +80,11 @@ class Job(QThread):
             self.error.emit(str(exc))
 
 
-def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=None):
-    """Play on `device`, an (index, output channels) pair; None is the system default."""
+def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=None, speed=1.0):
+    """Play on `device`, an (index, output channels) pair; None is the system default.
+    `speed` above 1 plays faster at the same pitch."""
     from . import output
+    from .speed import Stretch
 
     index, available = device or (None, 2)
     channels = output.stream_channels(available)
@@ -93,11 +95,16 @@ def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=No
         latency="low",
         device=index,
     ) as stream:
+        stretch = Stretch(speed, rate, channels) if speed != 1 else None
         while not job.isInterruptionRequested():
             for i, data in blocks(source, spans, a, b, 1024, breaths):
                 if job.isInterruptionRequested():
                     return
-                stream.write(output.fit(data, channels))
+                data = output.fit(data, channels)
+                if stretch:
+                    data = stretch.feed(data)
+                if len(data):
+                    stream.write(data)
                 job.pos = i + len(data)
                 job.value.emit(job.pos)
             if repeat_from is None:
