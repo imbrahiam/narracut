@@ -1,6 +1,6 @@
 """Finish a montage without a person in the loop, ready for a final listen and export.
 
-    python -m narracut.studio.finalize PROJECT [--rounds 3] [--no-story]
+    python -m narracut.studio.finalize PROJECT [--rounds 3] [--no-story] [--decidir]
 
 1. Astra listens to every open review and its exact cuts and restores are applied,
    whatever the certainty except "baja". They are machine edits: corrections never
@@ -12,7 +12,12 @@
    sentences, lost names, repeated sentences, jumps. Each flag becomes a review ("trama")
    that Astra hears and fixes like the rest.
 
-Reviews already confirmed by a person are left alone. Close the project in Sona first.
+With --decidir nobody reviews after Astra: it may not answer "revisar", it decides as the
+video's editor what belongs in the recap, and its exact cuts and restores are applied whatever
+the certainty or length. Open verdicts from earlier ordinary listenings are heard again to be
+decided; resolved ones stand.
+
+Reviews already confirmed by a person are left alone.
 A report is written to cierre.json in the project. The previous studio.json and
 pendientes.csv are kept with a .antes suffix when the story review adds reviews.
 """
@@ -65,7 +70,7 @@ def share(root, p):
     return p
 
 
-def listen_all(p, indices, workers, log):
+def listen_all(p, indices, workers, log, decide=False):
     errors = []
     started = time.time()
     triage.run(
@@ -75,19 +80,21 @@ def listen_all(p, indices, workers, log):
         workers=workers,
         indices=tuple(indices),
         streak=8,
+        decide=decide,
     )
     log(f"escucha de {len(indices)} avisos en {time.time() - started:.0f} s, {len(errors)} fallos")
     return errors
 
 
-def accept(p, rounds):
-    """Apply every actionable exact suggestion once more per review, up to `rounds`."""
+def accept(p, rounds, decide=False):
+    """Apply every actionable exact suggestion once more per review, up to `rounds`.
+    A decided verdict is applied whatever its certainty."""
     applied = []
     for i in range(len(p.queue)):
         if str(i) in p.checked:
             continue
         result = triage.cached(p, i)
-        if not result or result.get("certeza") == "baja":
+        if not result or (result.get("certeza") == "baja" and not result.get("decidido")):
             continue
         edits = triage.outside(p, triage.suggested(p, i, result))
         if not edits or len(p.astra.get(str(i), [])) >= 4 * rounds:
@@ -184,14 +191,14 @@ def add_reviews(root, p, problems):
     return q
 
 
-def run(project, rounds=3, workers=3, use_story=True, log=print):
+def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
     root = Path(project)
     p = share(root, Project(root))
     if not triage.words(p):
         raise ValueError("Falta palabras.json: prepara el montaje con narracut.studio.prepare.")
-    report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": []}
+    report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": [], "decide": decide}
     try:
-        p = passes(root, p, report, rounds, workers, use_story, log)
+        p = passes(root, p, report, rounds, workers, use_story, log, decide)
         report["status"] = "listo"
     except Paused as exc:
         report["status"] = "pausado"
@@ -200,16 +207,17 @@ def run(project, rounds=3, workers=3, use_story=True, log=print):
     return close(root, p, report, log)
 
 
-def passes(root, p, report, rounds, workers, use_story, log):
+def passes(root, p, report, rounds, workers, use_story, log, decide=False):
     def rounds_of(p, label):
         for n in range(rounds):
-            todo = [i for i in range(len(p.queue)) if str(i) not in p.checked and not triage.cached(p, i)]
+            todo = [i for i in range(len(p.queue))
+                    if str(i) not in p.checked and not triage.settled(p, i, decide)]
             if not todo:
                 break
-            errors = listen_all(p, todo, workers, log)
-            left = [i for i in todo if not triage.cached(p, i)]
+            errors = listen_all(p, todo, workers, log, decide)
+            left = [i for i in todo if not triage.settled(p, i, decide)]
             p.merge()  # what people changed in Sona meanwhile, confirmations included
-            applied = accept(p, rounds)  # what was heard counts even if Astra stops now
+            applied = accept(p, rounds, decide)  # what was heard counts even if Astra stops now
             if errors and left:
                 report["rounds"].append({"stage": label, "listened": len(todo) - len(left),
                                          "errors": len(errors), "applied": applied})
@@ -227,7 +235,8 @@ def passes(root, p, report, rounds, workers, use_story, log):
         problems = story(p, log, workers=workers + 1)
         report["story"] = [{"a": a, "b": b, "nota": note} for a, b, note in problems]
         if problems:
-            p = add_reviews(root, p, problems)
+            # Back into the shared log, so the final round's edits reach Sona as well.
+            p = share(root, add_reviews(root, p, problems))
             p = rounds_of(p, "validación final")
     return p
 
@@ -267,12 +276,15 @@ if __name__ == "__main__":
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--no-story", action="store_true")
+    ap.add_argument("--decidir", action="store_true",
+                    help="Astra decide y edita sin revisión humana, con cualquier certeza o duración")
     ap.add_argument("--wait", type=int, metavar="MINUTOS",
                     help="si Astra se queda sin cuota, reintentar cada MINUTOS hasta terminar")
     args = ap.parse_args()
     say = lambda m: print(time.strftime("%H:%M:%S"), m, flush=True)  # noqa: E731
     while True:
-        done = run(args.project, args.rounds, args.workers, not args.no_story, log=say)
+        done = run(args.project, args.rounds, args.workers, not args.no_story, log=say,
+                   decide=args.decidir)
         if done["status"] == "listo":
             break
         if not args.wait:

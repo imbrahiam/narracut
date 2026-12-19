@@ -37,16 +37,23 @@ class FinalizeTests(unittest.TestCase):
         answers = iter([
             {**KEEP, "accion": "cortar", "certeza": "media", "cortes": [{"desde": 0, "hasta": 1}]},
             KEEP,  # validation of the edited clip
-            KEEP,  # the story review, heard after the queue changed
-            KEEP,
+            # The story review, heard after the queue changed, cuts the repeated words.
+            {**KEEP, "accion": "cortar", "cortes": [{"desde": 2, "hasta": 3}]},
         ])
         story = {"problemas": [{"desde": 2, "hasta": 3, "tipo": "incompleta", "nota": "falta el final"}]}
-        with patch.object(triage.astra, "request", side_effect=lambda *_: next(answers)), \
+        with patch.object(triage.astra, "request", side_effect=lambda *_: next(answers, KEEP)), \
                 patch.object(finalize.astra, "ask", return_value=story):
             report = finalize.run(self.root, workers=1, log=lambda m: None)
+        # The queue grew, so the project key changed: the log under the new key, which
+        # Sona replays, holds the whole state, cuts made after the change included.
+        from narracut.studio import collab
+
         p = Project(self.root)
-        self.assertEqual(p.spans, [(32000 - 480, 160000)])
-        self.assertEqual(p.astra, {"0": [(0, 31520)]})
+        log = collab.Log(self.root / collab.FOLDER, "Astra", p.key)
+        log.read()
+        self.assertEqual(log.state(p.base)["spans"], [(31520, 32000), (63520, 160000)])
+        p = finalize.share(self.root, p)
+        self.assertEqual(sorted(e for v in p.astra.values() for e in v), [(0, 31520), (32000, 63520)])
         self.assertEqual([q[2] for q in p.queue], ["cascada", "trama"])
         self.assertEqual(report["open"], [])
         self.assertEqual(report["story"][0]["nota"], "incompleta · falta el final")
@@ -80,6 +87,34 @@ class FinalizeTests(unittest.TestCase):
         person.merge()
         self.assertIn((0, 100000), person.spans)
         self.assertNotIn((0, 160000), person.spans)
+
+    def test_decide_settles_every_review_without_a_person(self):
+        # An earlier ordinary listening left it open ("revisar"): decide mode hears it again.
+        with patch.object(triage.astra, "request", return_value={**KEEP, "accion": "revisar", "certeza": "media"}):
+            triage.run(Project(self.root), lambda *_: None, __import__("threading").Event(), workers=1)
+        prompts = []
+        answers = iter([
+            {**KEEP, "accion": "revisar"},  # not allowed: retried
+            # Low certainty and a long cut still apply: nobody reviews after Astra.
+            {**KEEP, "accion": "cortar", "certeza": "baja", "duda": True, "cortes": [{"desde": 0, "hasta": 3}]},
+            {**KEEP, "certeza": "media", "duda": True},  # a decided keep is resolved
+        ])
+
+        def answer(prompt, _audio):
+            prompts.append(prompt)
+            return next(answers)
+
+        with patch.object(triage.astra, "request", side_effect=answer), \
+                patch.object(triage.time, "sleep", lambda *_: None):
+            report = finalize.run(self.root, workers=1, log=lambda m: None, use_story=False, decide=True)
+        self.assertIn("revisar no es una opción", prompts[0])
+        p = finalize.share(self.root, Project(self.root))
+        p.merge()
+        self.assertEqual(p.astra, {"0": [(0, 64000 - 480)]})
+        self.assertEqual(len(prompts), 3)
+        self.assertEqual(report["open"], [])
+        self.assertTrue(report["decide"])
+        self.assertTrue(triage.cached(p, 0)["decidido"])
 
     def test_montage_words_follow_the_cuts(self):
         p = Project(self.root)

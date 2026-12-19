@@ -473,6 +473,10 @@ PY=work/asr-lab/env/bin/python; D=work/learning/labels-05; OUT=work/learning/obr
 
 `finalize` edita como el colaborador «Astra» en `colaboracion/`, así que se puede abrir el montaje en Sona y seguir editando mientras trabaja: los cambios de cada uno se combinan y lo que una persona confirma no se toca. Si Astra se queda sin cuota, guarda lo escuchado, marca `cierre.json` como `pausado` y sale con código 75; con `--wait 30` reintenta cada 30 minutos y sigue donde quedó. Las respuestas del revisor de trama quedan en `trama/` para no repetirlas.
 
+Con `--decidir` nadie revisa después de Astra. No puede responder «revisar»: decide como editor del video qué pertenece a un resumen de anime para YouTube (la narración de la trama y lo que se dice al público) y qué no (tomas fallidas o repetidas, frases abandonadas, conversaciones con otras personas, instrucciones al editor, ruidos, silencios muertos, divagaciones). Sus cortes y recuperaciones exactos se aplican con cualquier certeza y duración, incluido un aviso entero, y un «mantener» queda resuelto aunque dude. Los avisos que una escucha anterior dejó abiertos se vuelven a escuchar para decidirlos; los ya resueltos se quedan.
+
+La revisión de trama añade avisos a la cola y eso cambia la clave del proyecto: los registros con la clave anterior dejan de leerse y Astra abre uno nuevo con el estado completo. No edites en Sona mientras dura esa última etapa y vuelve a abrir el proyecto cuando `finalize` termine.
+
 `prepare` deja la cola junto al borrador, escribe `palabras.json` para los cortes exactos y corta las respiraciones seguras desde una copia de 16 kHz. Después se abre `$OUT` en Sona con la revisión automática activada. En una hora de Ejecutor, la cadena con la cascada tardó 7 min, con un pico de 3,5 GB, igual que en 6 min de audio, y `prepare` 3 s. Quedaron 60 avisos. Las dos rondas de escucha de Sona tardaron 2 min: Astra resolvió 36, 14 de ellos con su propio corte, y dejó 24 para una persona. Son modelos entrenados con Ejecutor, así que la proporción es optimista para otra sesión.
 
 ### Errores que quedan
