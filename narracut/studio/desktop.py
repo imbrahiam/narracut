@@ -88,6 +88,9 @@ class AnalysisJob(Job):
 
 class Bridge(QObject):
     updated = Signal(str, str)  # (version, package path): a newer Sona is downloaded
+    # A background thread must never touch the web view: WebEngine aborts (CHECK) on
+    # Windows. Threads emit this and Qt delivers it on the UI thread.
+    posted = Signal(str, str)  # (event name, JSON value)
 
     @Property(str, constant=True)
     def initialScheme(self):
@@ -149,6 +152,8 @@ class Bridge(QObject):
         self.update_ready = None  # (version, path) of a downloaded newer Sona
         self.update_applied = False
         self.updated.connect(self.offer_update)
+        self.posted.connect(self.deliver)
+        self.ui_thread = threading.get_ident()
         # Internet sync of the shared folder: one exchange at a time, off the UI thread.
         self.sync_thread = None
         self.sync_done = None
@@ -258,7 +263,7 @@ class Bridge(QObject):
                     try:
                         memory.sync(copy(self.p))
                     except (OSError, ValueError, RuntimeError, AttributeError) as exc:
-                        self.send(
+                        self.post(
                             "error", f"Guardado. No se pudo actualizar el aprendizaje · {exc}"
                         )
                     if not self.learn_again or self.p is None:
@@ -288,12 +293,18 @@ class Bridge(QObject):
                 if entry:
                     self.updated.emit(entry["version"], str(update.download(entry)))
                 else:
-                    self.send("updateStatus", {"status": "upToDate", "version": update.current()})
+                    self.post("updateStatus", {"status": "upToDate", "version": update.current()})
             except (OSError, ValueError, KeyError, urllib.error.URLError):
-                self.send("updateStatus", {"status": "error", "version": update.current()})
-                pass  # offline or no channel: try again next launch
+                self.post("updateStatus", {"status": "error", "version": update.current()})  # offline: next launch
 
         threading.Thread(target=run, daemon=True).start()
+
+    def post(self, kind, value):
+        """send() from any thread."""
+        self.posted.emit(kind, json.dumps(value, allow_nan=False))
+
+    def deliver(self, kind, payload):
+        self.send(kind, json.loads(payload))
 
     def offer_update(self, version, path):
         self.update_ready = (version, Path(path))
@@ -422,6 +433,9 @@ class Bridge(QObject):
 
     def send(self, kind, value):
         # Deliver updates independently of synchronous WebChannel command replies.
+        if threading.get_ident() != self.ui_thread:
+            self.post(kind, value)  # only the UI thread may touch the web view
+            return
         if self.view:
             payload = json.dumps([kind, value], allow_nan=False)
             self.view.page().runJavaScript(
