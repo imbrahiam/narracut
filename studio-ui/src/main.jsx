@@ -542,8 +542,7 @@ function App({ bridge }) {
     lastBack.current = { cut: cut[0], at: performance.now() };
     // The kept span that closes at this cut.
     const span = p.spans.find(([, b]) => b === cut[0]);
-    // A long fragment without cuts: at most 15 s back, not minutes.
-    const t = Math.max(span ? span[0] : 0, cut[0] - p.rate * 15);
+    const t = span ? span[0] : 0;
     if (t < view[0] || t >= view[1]) fit(t + n * 0.3, n);
     setSel([t, t]);
     if (playing) {
