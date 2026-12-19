@@ -46,6 +46,15 @@ Si un paso falla, lee el mensaje: todos explican la causa en una frase.
 
 Iniciar sesión con ChatGPT en Sona es opcional. Las revisiones con modelos solo se lanzan a mano desde la app.
 
+### Lo que no hace falta instalar
+
+Para colaborar en un montaje ya procesado no hace falta ningún modelo. Esto vale en Windows, en Mac y en Mac Intel.
+- **Qué basta:** Sona, `uv sync --locked` y el comando `join`.
+- **Qué no instalar:** mlx, mlx-audio, mlx-vlm, Whisper, PyTorch, CUDA ni el entorno `work/asr-lab`. No los instales aunque veas referencias en `docs/` o en `narracut/learning`. Si un paso de la preparación parece pedirlos, te desviaste de esta guía.
+- **Por qué no hacen falta:** el anfitrión ya pasó el modelo, que elige los cortes, marca las repeticiones y recorta las respiraciones. Su resultado viaja en los archivos del proyecto: `draft/plan.json`, `palabras.json` y `pendientes.csv`.
+
+Procesar audios **nuevos** con el modelo todavía requiere un Mac con Apple Silicon, porque usa mlx. En Windows, Sona igual importa y edita audios nuevos a mano.
+
 ## Trabajar en el código
 
 - Pruebas: `uv run python -m unittest`. Interfaz: `cd studio-ui && npm run build`, que escribe en `narracut/studio/ui`.
