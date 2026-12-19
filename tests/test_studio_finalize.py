@@ -164,6 +164,28 @@ class FinalizeTests(unittest.TestCase):
         self.assertTrue(report["decide"])
         self.assertTrue(triage.cached(p, 0)["decidido"])
 
+    def test_another_machine_takes_astras_verdicts_instead_of_paying_again(self):
+        with patch.object(triage.astra, "request", return_value=KEEP), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            finalize.run(self.root, workers=1, log=lambda m: None)
+        heard = (self.root / "colaboracion" / "Astra.escuchas").read_text().splitlines()
+        self.assertEqual(len(heard), 1)
+        # A second machine: its own empty cache, the same shared folder.
+        other = self.root.parent / "otro-equipo"
+        with patch.object(triage, "ROOT", other):
+            p = finalize.share(self.root, Project(self.root))
+            self.assertIsNone(triage.cached(p, 0))
+            self.assertEqual(triage.adopt_shared(p, {}), 1)
+            self.assertTrue(triage.cached(p, 0)["auto"])
+
+            def never(*_):
+                raise AssertionError("Astra was asked again")
+
+            with patch.object(triage.astra, "request", side_effect=never), \
+                    patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+                report = finalize.run(self.root, workers=1, log=lambda m: None)
+        self.assertEqual(report["open"], [])
+
     def test_montage_words_follow_the_cuts(self):
         p = Project(self.root)
         p.change(0, 40000, False)

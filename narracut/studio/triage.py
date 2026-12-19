@@ -2,6 +2,7 @@
 
 import hashlib
 import json
+import re
 import sys
 import threading
 import time
@@ -9,7 +10,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from tempfile import NamedTemporaryFile
 
-from . import astra, memory
+from . import astra, collab, memory
 from .engine import Project, kept_between
 
 VERSION = "paired-v5"  # v5: YouTube recap criteria; exact restores as well as cuts
@@ -227,6 +228,89 @@ def verdict(data):
     }
 
 
+HEARD = ".escuchas"  # colaboracion/<author>.escuchas: every verdict this author got
+
+
+def share(p, path, data):
+    """Note a verdict in this author's shared list, so other machines of the montage
+    take it instead of paying Astra to hear the same clip again."""
+    log = getattr(p, "collab", None)
+    if log is None:
+        return
+    line = json.dumps({"key": p.key, "file": path.name, "data": data}, ensure_ascii=False)
+    with (log.folder / f"{collab.slug(log.author)}{HEARD}").open("a", encoding="utf8") as f:
+        f.write(line + "\n")
+
+
+def publish_all(p):
+    """Share every verdict of this project's cache that this author has not shared yet."""
+    log = getattr(p, "collab", None)
+    folder = ROOT / p.key
+    if log is None or not folder.is_dir():
+        return 0
+    own = log.folder / f"{collab.slug(log.author)}{HEARD}"
+    known = set()
+    for path in log.folder.glob(f"*{HEARD}"):
+        for line in path.read_text(encoding="utf8").splitlines():
+            try:
+                known.add(json.loads(line)["file"])
+            except (ValueError, KeyError, TypeError):
+                continue
+    lines = []
+    for path in sorted(folder.glob("*.json")):
+        if path.name not in known:
+            try:
+                data = json.loads(path.read_text(encoding="utf8"))
+            except (OSError, ValueError):
+                continue
+            lines.append(json.dumps({"key": p.key, "file": path.name, "data": data}, ensure_ascii=False))
+    if lines:
+        with own.open("a", encoding="utf8") as f:
+            f.write("\n".join(lines) + "\n")
+    return len(lines)
+
+
+def adopt_shared(p, offsets):
+    """Copy the verdicts other machines shared into this machine's cache. `offsets`
+    remembers how far each list was read, so a poll only reads what was added."""
+    log = getattr(p, "collab", None)
+    if log is None:
+        return 0
+    folder, taken = ROOT / p.key, 0
+    for path in sorted(log.folder.glob(f"*{HEARD}")):
+        start = offsets.get(path.name, 0)
+        try:
+            with path.open("rb") as f:
+                f.seek(start)
+                chunk = f.read()
+        except OSError:
+            continue
+        end = chunk.rfind(b"\n") + 1  # a line still being written waits for the next poll
+        offsets[path.name] = start + end
+        for raw in chunk[:end].splitlines():
+            try:
+                row = json.loads(raw)
+                name, data = row["file"], row["data"]
+            except (ValueError, KeyError, TypeError):
+                continue
+            if row.get("key") != p.key or not re.fullmatch(r"\d+-[0-9a-f]{64}\.json", name):
+                continue
+            target = folder / name
+            if target.exists():
+                try:
+                    old = json.loads(target.read_text(encoding="utf8"))
+                except (OSError, ValueError):
+                    old = {}
+                if old.get("resuelto") or not data.get("resuelto"):
+                    continue
+            folder.mkdir(parents=True, exist_ok=True)
+            with NamedTemporaryFile("w", dir=folder, delete=False) as tmp:
+                json.dump(data, tmp)
+            Path(tmp.name).replace(target)
+            taken += 1
+    return taken
+
+
 def resolve(p, i):
     """Mark review `i`'s decided verdict as carried out, for this exact audio only: the
     file is keyed by the clip's signature, so any later change hears it again."""
@@ -236,6 +320,7 @@ def resolve(p, i):
     with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
         json.dump(data, tmp)
     Path(tmp.name).replace(path)
+    share(p, path, data)
 
 
 def settled(p, i, decide=False):
@@ -299,6 +384,7 @@ def listen(p, i, request=None, phase=None, decide=False):
     with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
         json.dump(result, tmp)
     Path(tmp.name).replace(path)
+    share(p, path, result)
     return result
 
 

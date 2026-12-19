@@ -147,6 +147,7 @@ class Bridge(QObject):
         self.sync_done = None
         self.sync_at = 0.0
         self.sync_status = {"at": None, "error": ""}
+        self.heard = {}  # how far each shared list of verdicts was read
 
     @Slot(Qt.ColorScheme)
     def notify_scheme(self, scheme):
@@ -349,6 +350,7 @@ class Bridge(QObject):
         if self.p.collab is not None and not self.loader:
             self.merge_remote()
             self.poll_presence()
+            self.adopt_heard()
         rows = activity.tasks(self.p.source, self.since, getattr(self.p, "sha", None))
         if rows != self.external:
             self.external = rows
@@ -575,7 +577,15 @@ class Bridge(QObject):
             for x in (root / "escucha.mp3", root / "draft/voice.wav"):
                 if x.is_file() and x not in self.exports:
                     self.exports.append(x)
-        self.reviews = prepared[1] if prepared else triage.results(p)
+        # Verdicts other machines already paid for come in before anything is heard.
+        self.heard, adopted = {}, 0
+        if p.collab is not None:
+            try:
+                triage.publish_all(p)
+                adopted = triage.adopt_shared(p, self.heard)
+            except OSError:
+                pass
+        self.reviews = prepared[1] if prepared and not adopted else triage.results(p)
         self.since = time.time()
         self.external = {}
         self.stages = {
@@ -934,6 +944,16 @@ class Bridge(QObject):
                 self.stages.pop("astra", None)
             self.stage(name, "error", error=self.failure)
             self.send("error", str(exc))
+            self.send("state", self.state())
+
+    def adopt_heard(self):
+        """Take the verdicts that arrived from other machines since the last poll."""
+        try:
+            taken = triage.adopt_shared(self.p, self.heard)
+        except OSError:
+            return
+        if taken:
+            self.reviews = triage.results(self.p)
             self.send("state", self.state())
 
     def merge_remote(self):

@@ -212,6 +212,7 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
     if not triage.words(p):
         raise ValueError("Falta palabras.json: prepara el montaje con narracut.studio.prepare.")
     report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": [], "decide": decide}
+    triage.publish_all(p)
     try:
         p = passes(root, p, report, rounds, workers, use_story, log, decide)
         report["status"] = "listo"
@@ -223,8 +224,11 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
 
 
 def passes(root, p, report, rounds, workers, use_story, log, decide=False):
+    heard = {}
+
     def rounds_of(p, label):
         for n in range(rounds):
+            triage.adopt_shared(p, heard)  # verdicts other machines already got
             todo = [i for i in range(len(p.queue))
                     if str(i) not in p.checked and not triage.settled(p, i, decide)]
             if not todo:

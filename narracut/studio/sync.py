@@ -26,6 +26,7 @@ PROJECT = ("pendientes.csv", "palabras.json", "draft/plan.json",
            "colaboracion/reparto.json", "colaboracion/LEEME.txt")
 DEFINING = ("pendientes.csv", "palabras.json", "draft/plan.json")  # change the project's key
 INTERVAL = 3  # seconds between syncs while a project is open
+GROWING = (".jsonl", ".escuchas")  # append-only: change logs and shared Astra verdicts
 
 
 def read_config(root):
@@ -87,6 +88,20 @@ class Relay:
     def put(self, name, body):
         self.call("PUT", name, body)
 
+    def append(self, name, at, tail):
+        """Add `tail` to a growing file the server holds `at` bytes of."""
+        path = "/v1/files/" + urllib.parse.quote(name, safe="/")
+        req = urllib.request.Request(self.url + path, data=tail, method="POST",
+                                     headers={"Authorization": "Bearer " + self.token,
+                                              "X-Append-At": str(at)})
+        try:
+            with urllib.request.urlopen(req, timeout=self.timeout) as reply:
+                reply.read()
+        except urllib.error.HTTPError as exc:
+            raise SyncError(f"HTTP {exc.code}", exc.code) from exc
+        except (urllib.error.URLError, TimeoutError, OSError) as exc:
+            raise SyncError(f"Sin conexión con el servidor de colaboración ({exc}).") from exc
+
 
 class SyncError(OSError):
     def __init__(self, message, code=None):
@@ -99,7 +114,7 @@ def local_files(root):
     folder = root / collab.FOLDER
     if folder.is_dir():
         for path in folder.iterdir():
-            if path.is_file() and (path.suffix == ".jsonl" or path.name.endswith(collab.PRESENCE_SUFFIX)):
+            if path.is_file() and (path.suffix in GROWING or path.name.endswith(collab.PRESENCE_SUFFIX)):
                 out.add(f"{collab.FOLDER}/{path.name}")
     return out
 
@@ -129,10 +144,14 @@ def step(root, config, relay=None, device=None):
         theirs = remote.get(name)
         if mine is not None and theirs and digest(mine) == theirs["sha"]:
             continue
-        if name.endswith(".jsonl"):
+        if name.endswith(GROWING):
             if theirs is None or (mine is not None and len(mine) > theirs["size"]):
                 try:
-                    relay.put(name, mine)
+                    at = theirs["size"] if theirs else 0
+                    if at and digest(mine[:at]) == theirs["sha"]:
+                        relay.append(name, at, mine[at:])  # only what was added here
+                    else:
+                        relay.put(name, mine)
                     done["up"].append(name)
                 except SyncError as exc:
                     if exc.code != 409:

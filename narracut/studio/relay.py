@@ -22,10 +22,11 @@ from urllib.parse import unquote
 DATA = Path(os.environ.get("SONA_RELAY_DATA", "/data"))
 NAMES = re.compile(
     r"(pendientes\.csv|palabras\.json|draft/plan\.json|colaboracion/(reparto\.json|LEEME\.txt"
-    r"|[\w .-]{1,80}\.jsonl|[\w .-]{1,160}\.presence\.json))",
+    r"|[\w .-]{1,80}\.jsonl|[\w .-]{1,80}\.escuchas|[\w .-]{1,160}\.presence\.json))",
     re.UNICODE,
 )
 LARGEST = 32 * 2**20  # bytes per file
+GROWING = (".jsonl", ".escuchas")  # append-only files
 SPACE = 512 * 2**20  # bytes per project space
 _locks = {}
 _lock = threading.Lock()
@@ -111,7 +112,11 @@ class Handler(BaseHTTPRequestHandler):
             old = path.read_bytes() if path.is_file() else b""
             # A log only grows: a copy that is not an extension of the stored one is
             # refused, so no machine can overwrite somebody else's history.
-            if name.endswith(".jsonl") and not body.startswith(old):
+            if self.command == "POST":  # append: the client says how much it saw
+                if not name.endswith(GROWING) or self.headers.get("X-Append-At") != str(len(old)):
+                    return self.fail(409, "El archivo cambió en el servidor; vuelve a leerlo.")
+                body = old + body
+            if name.endswith(GROWING) and not body.startswith(old):
                 return self.fail(409, "El registro del servidor tiene cambios que este equipo no tiene.")
             used = sum(f["size"] for f in listing(space).values()) - len(old)
             if used + len(body) > SPACE:
@@ -121,6 +126,8 @@ class Handler(BaseHTTPRequestHandler):
             tmp.write_bytes(body)
             os.replace(tmp, path)
         self.reply(204)
+
+    do_POST = do_PUT
 
     def log_message(self, fmt, *args):  # one line per request, without the key
         sys.stderr.write("%s %s\n" % (self.command, self.path.split("?", 1)[0]))

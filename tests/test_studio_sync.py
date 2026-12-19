@@ -51,6 +51,23 @@ class SyncThroughRelay(unittest.TestCase):
         self.assertEqual(moved["changed"], [])
         self.assertTrue((self.guest / "colaboracion" / "brahiam.jsonl").read_text().endswith('{"seq":2}\n'))
 
+    def test_growing_files_send_only_what_was_added(self):
+        heard = self.host / "colaboracion" / "Astra.escuchas"
+        heard.write_text('{"file":"1"}\n')
+        sync.step(self.host, self.config, device="Mac")
+        sent = []
+        relay_ = sync.Relay(self.url, self.token)
+        original = relay_.append
+        relay_.append = lambda name, at, tail: (sent.append((name, at, tail)), original(name, at, tail))
+        with heard.open("a") as f:
+            f.write('{"file":"2"}\n')
+        sync.step(self.host, self.config, relay=relay_, device="Mac")
+        self.assertEqual(sent, [("colaboracion/Astra.escuchas", 13, b'{"file":"2"}\n')])
+        self.assertEqual(relay_.get("colaboracion/Astra.escuchas"), heard.read_bytes())
+        with self.assertRaises(sync.SyncError) as caught:  # a stale offset is refused
+            relay_.append("colaboracion/Astra.escuchas", 13, b"x\n")
+        self.assertEqual(caught.exception.code, 409)
+
     def test_a_log_is_never_overwritten(self):
         sync.step(self.host, self.config, device="Mac")
         other = sync.Relay(self.url, self.token)
