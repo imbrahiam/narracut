@@ -1,6 +1,6 @@
 [project]
 name = "narracut"
-version = "0.2.26"
+version = "0.2.27"
 requires-python = ">=3.12"
 dependencies = [
     "numpy>=2.5.5",

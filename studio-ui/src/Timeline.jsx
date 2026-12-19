@@ -412,7 +412,7 @@ export const Timeline = React.memo(function Timeline({
     );
     const spots = new Set(
       [
-        pos,
+        playhead.read(), // where listening is (the app no longer passes it as a prop)
         sel[1] > sel[0] ? sel[0] : null,
         sel[1] > sel[0] ? sel[1] : null,
         sel[1] > sel[0] ? null : sel[0],
