@@ -863,6 +863,12 @@ function App({ bridge }) {
     localStorage.setItem("sona.hidePastCuts", next ? "1" : "0");
     setHidePastCuts(next);
   }
+  function markReviewed() {
+    const cut = p?.parts.find(([a, b, kept]) => !kept && a <= sel[0] && b >= sel[1]);
+    if (!cut) return confirm();
+    cmd("markReviewed", cut.slice(0, 2)).then((d) => d && adopt(d));
+    toast("Corte marcado como escuchado");
+  }
   function transport(next) {
     const how = behavior === next ? "once" : next;
     setBehavior(how);
@@ -1012,7 +1018,7 @@ function App({ bridge }) {
       if (k === "h") soften();
       if (k === "x") edit("cut");
       if (k === "r") edit("restore");
-      if (k === "m") confirm();
+      if (k === "m") markReviewed();
       if (k === "a") compare("raw");
       if (k === "b") compare("edit");
       if (k === "v") toggleAb();
@@ -1538,6 +1544,7 @@ function App({ bridge }) {
                     overview,
                     openItem,
                     hidePastCuts,
+                    reviewedCuts: p?.reviewedCuts || [],
                     place,
                     resizeCut,
                     reset,
@@ -1900,7 +1907,7 @@ function App({ bridge }) {
                 <br />A / B · Crudo / montaje en el mismo punto
                 <br />V · Al abrir una revisión, crudo y después montaje
                 <br />X / R · Cortar / recuperar
-                <br />M · Marcar la revisión actual como revisada
+                <br />M · Marcar el corte naranja como escuchado
                 <br />F / Z · Ver todo / ampliar selección
                 <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
                 <br />↑ / ↓ · Cambiar fragmento

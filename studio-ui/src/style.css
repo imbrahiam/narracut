@@ -576,6 +576,10 @@ h1 {
   background: var(--kept-fill);
   border-color: var(--success);
 }
+.gap.reviewed {
+  opacity: 0.52;
+  border-style: dashed;
+}
 .gap button {
   position: absolute;
   bottom: 0;

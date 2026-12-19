@@ -25,6 +25,7 @@ from scipy.optimize import minimize
 FEATURES = ("dur", "dbmax", "dbmean", "db90", "loud", "loud_s", "rel", "flat", "hi", "lo", "zcr", "punct", "cap")
 SHORTEST, LONGEST = 0.06, 2.5  # gap durations considered, in seconds
 LOUD = -3  # dB above the louder neighbouring word: a sound, not an inhale
+TAIL_SECONDS = 0.025  # remove the short breath tail left after the learned edge
 
 
 def levels(seg, frame):
@@ -167,7 +168,7 @@ def kept_audio(spans, starts, a, b):
     return sum(max(0, min(b, y) - max(a, x)) for x, y in spans[max(0, k - 2) : k + 1])
 
 
-def apply(model, rows, spans, after=0, sure=0.9, doubt=0.5, shortest=0, protect=()):
+def apply(model, rows, spans, after=0, sure=0.9, doubt=0.5, shortest=0, protect=(), tail=0):
     """Add confident breath cuts to `spans` (kept intervals) after `after`.
 
     Only a gap's own audio is cut, so a neighbouring content cut is harmless. Returns the
@@ -188,6 +189,11 @@ def apply(model, rows, spans, after=0, sure=0.9, doubt=0.5, shortest=0, protect=
                 review.append((r["start"], r["end"], float(q), "sonido"))
             continue
         cut = bounds(model, r, shortest)
+        if cut and tail:
+            # The classifier finds the gap, while the human labels often include
+            # a small airy tail at its end. Stay inside the gap so no consonant
+            # from the following word can be removed.
+            cut = (cut[0], min(int(r["end"]), cut[1] + tail))
         if cut is None or kept_audio(spans, starts, *cut) < shortest:
             continue
         if q >= sure:
@@ -247,7 +253,8 @@ def run_apply(model_path, utterances, audio_path, project, after, sure, doubt):
     margin = 3 * old.rate
     protect = [(a - margin, b + margin) for a, b in edits(old.base, old.spans)]
     new, applied, review = apply(
-        model, rows, old.spans, round(after * old.rate), sure, doubt, round(0.05 * old.rate), protect
+        model, rows, old.spans, round(after * old.rate), sure, doubt,
+        round(0.05 * old.rate), protect, round(TAIL_SECONDS * model["units_rate"])
     )
     pending = root / "pendientes.csv"
     with pending.open(encoding="utf-8") as f:

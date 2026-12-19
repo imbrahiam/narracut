@@ -132,6 +132,7 @@ class Bridge(QObject):
         self.resume = None  # last listening frame of this project, restored on open
         self.covered = None  # furthest frame ever reached: the split starts here
         self.resume_at = 0.0
+        self.reviewed_cuts = []  # orange discarded ranges already listened to
         self.peers = []
         self.learn_lock = threading.Lock()
         self.learn_again = False
@@ -591,6 +592,8 @@ class Bridge(QObject):
         ]
         self.covered = max(marks, default=None)
         self.resume_at = 0.0
+        reviewed = data.get("reviewed_cuts", [])
+        self.reviewed_cuts = [list(v) for v in reviewed if isinstance(v, list) and len(v) == 2 and all(type(x) is int for x in v)]
         self.auto = data.get("auto", False)
         # Listening costs quota: a project never starts it by itself when it opens.
         # Reanudar análisis (or turning the review on) starts it for this session.
@@ -664,6 +667,8 @@ class Bridge(QObject):
             data["resume"] = self.resume
         if self.covered is not None:
             data["covered"] = self.covered
+        if self.reviewed_cuts:
+            data["reviewed_cuts"] = self.reviewed_cuts
         temp.write_text(json.dumps(data))
         temp.replace(self.meta)
 
@@ -745,6 +750,7 @@ class Bridge(QObject):
             "spans": p.spans,
             "breaths": p.breaths,
             "parts": parts,
+            "reviewedCuts": self.reviewed_cuts,
             "exports": files,
             "auto": self.auto,
             "chatgpt": self.use_chatgpt,
@@ -1475,6 +1481,13 @@ class Bridge(QObject):
                 return json.dumps(current.pos if current else None)
             elif name == "change":
                 self.change(args)
+            elif name == "markReviewed":
+                if not (isinstance(args, list) and len(args) == 2 and all(type(x) is int for x in args) and 0 <= args[0] < args[1] <= p.total):
+                    raise ValueError("Selecciona un corte válido.")
+                if args not in self.reviewed_cuts:
+                    self.reviewed_cuts.append(args)
+                    self.persist()
+                    self.send("state", self.state())
             elif name == "output":
                 if args is None:
                     # Rescanning restarts PortAudio, so only while nothing plays.

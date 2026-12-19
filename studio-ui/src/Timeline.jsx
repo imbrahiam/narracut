@@ -103,6 +103,7 @@ export function Timeline({
   peers = [],
   territories = [],
   hidePastCuts = false,
+  reviewedCuts = [],
 }) {
   const ref = useRef(),
     mini = useRef(),
@@ -373,7 +374,7 @@ export function Timeline({
           return (
             <div
               key={a}
-              className={"gap " + (k ? "kept" : "")}
+              className={"gap " + (k ? "kept" : "") + (!k && reviewedCuts.some(([x, y]) => x === a && y === b) ? " reviewed" : "")}
               style={{ left: left + "%", width: pct + "%" }}
             >
               {pct * width >= 1400 && (
