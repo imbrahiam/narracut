@@ -80,6 +80,25 @@ export function Cursor({ frame, l, n }) {
   return <i ref={el} className="cursor" style={{ left: ((pos - l) / n) * 100 + "%" }} />;
 }
 
+// The same playhead on the montage strip, in montage time.
+export function MontageCursor({ frame, toMontage, left, n }) {
+  const el = useRef();
+  const view = useRef();
+  view.current = { frame, toMontage, left, n };
+  useEffect(() => {
+    const place = () => {
+      const { frame, toMontage, left, n } = view.current;
+      const x = ((toMontage(playhead.read() ?? frame) - left) / n) * 100;
+      if (!el.current) return;
+      el.current.style.left = x + "%";
+      el.current.style.visibility = x < 0 || x > 100 ? "hidden" : "visible";
+    };
+    place();
+    return playhead.subscribe(place);
+  });
+  return <i ref={el} className="cursor" />;
+}
+
 export function PlaybackTime({ frame, rate }) {
   const pos = useSyncExternalStore(playhead.subscribe, playhead.read) ?? frame;
   return <time>{time(pos / rate, true)}</time>;

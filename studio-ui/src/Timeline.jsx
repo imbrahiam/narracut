@@ -1,4 +1,4 @@
-import { Cursor, playhead } from "./Playhead";
+import { Cursor, MontageCursor, playhead } from "./Playhead";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 export const clamp = (v, l, r) => Math.min(r, Math.max(l, v));
 import { time } from "./time";
@@ -8,7 +8,7 @@ import { Avatar, peerColor, samePerson } from "./Avatar";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 const cache = new Map();
 const GRIP = 28; // px: the overview window never gets thinner than a finger's worth to drag
-const WAVE_SCALE = 0.42;
+const WAVE_SCALE = 0.46;
 // Keep guard audio on both sides so the next wheel frame already has peaks.
 export function preload(cmd, p, l, r) {
   const n = r - l;
@@ -101,10 +101,11 @@ export const Timeline = React.memo(function Timeline({
   openItem,
   peers = [],
   territories = [],
-  hidePastCuts = false,
+  showMontage = true,
   reviewedCuts = [],
 }) {
   const ref = useRef(),
+    strip = useRef(),
     mini = useRef(),
     drag = useRef(),
     [preview, previewEdge] = useState(null),
@@ -132,16 +133,38 @@ export const Timeline = React.memo(function Timeline({
     x = (t) => ((t - l) / n) * 100;
   const [start, end] = review ? reviewWindow(review, p) : [0, 0];
   const buffer = useEnvelope(cmd, p, l, r, overview);
-  // "Ocultar cortes": discards the listening already passed vanish from the wave.
-  const passed = hidePastCuts ? (playhead.read() ?? sel[0]) : -1;
-  const hiddenParts = React.useMemo(
-    () => (hidePastCuts ? p.parts.filter(([a, b, kept]) => !kept && a < r && b > l && b <= passed) : []),
-    [p.parts, l, r, hidePastCuts, passed],
-  );
   const visibleParts = React.useMemo(
-    () => p.parts.filter(([a, b, kept]) => a < r && b > l && !(hidePastCuts && !kept && b <= passed)),
-    [p.parts, l, r, hidePastCuts, passed],
+    () => p.parts.filter(([a, b]) => a < r && b > l),
+    [p.parts, l, r],
   );
+  // The montage strip: what is kept, cuts collapsed, at the same scale from the same
+  // left edge. Montage time <-> crudo time through the kept spans.
+  const starts = React.useMemo(() => {
+    const out = new Float64Array(p.spans.length + 1);
+    p.spans.forEach(([a, b], k) => (out[k + 1] = out[k] + b - a));
+    return out;
+  }, [p.spans]);
+  const toMontage = (raw) => {
+    let lo = 0, hi = p.spans.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (p.spans[mid][1] <= raw) lo = mid + 1;
+      else hi = mid;
+    }
+    if (lo >= p.spans.length) return starts[p.spans.length];
+    return starts[lo] + Math.max(0, raw - p.spans[lo][0]);
+  };
+  const toRaw = (m) => {
+    let lo = 0, hi = p.spans.length - 1;
+    while (lo < hi) {
+      const mid = (lo + hi + 1) >> 1;
+      if (starts[mid] <= m) lo = mid;
+      else hi = mid - 1;
+    }
+    const span = p.spans[lo];
+    return span ? Math.min(span[1], span[0] + (m - starts[lo])) : 0;
+  };
+  const montageLeft = showMontage ? toMontage(l) : 0;
   const parts = React.useMemo(
     () =>
       preview
@@ -290,14 +313,38 @@ export const Timeline = React.memo(function Timeline({
     for (const [a, b, k] of parts)
       if (!k && ((b - a) / n) * w >= 2)
         ctx.fillRect(((a - l) * w) / n, 0, ((b - a) * w) / n, h);
-    if (hiddenParts.length) {
-      ctx.globalCompositeOperation = "destination-out";
-      for (const [a, b] of hiddenParts) ctx.fillRect(((a - l) * w) / n, 0, ((b - a) * w) / n, h);
-      ctx.globalCompositeOperation = "source-over";
-      ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--wave").trim();
-      for (const [a, b] of hiddenParts) ctx.fillRect(((a - l) * w) / n, h / 2 - 0.5, ((b - a) * w) / n, 1);
+  }, [buffer, overview, width, height, parts, l, r, p.frames, theme]);
+  useLayoutEffect(() => {
+    const canvas = strip.current;
+    if (!canvas) return;
+    const ctx = beginPaint(canvas, "--wave");
+    const w = canvas.clientWidth,
+      h = canvas.clientHeight,
+      total = starts[p.spans.length];
+    const peak = (raw) => {
+      if (buffer && raw >= buffer.start && raw < buffer.end) {
+        const stride = (buffer.end - buffer.start) / buffer.values.length;
+        return buffer.values[Math.floor((raw - buffer.start) / stride)] || 0;
+      }
+      return overview.length ? overview[Math.floor((raw / p.frames) * overview.length)] || 0 : 0;
+    };
+    for (let x = 0; x < w; x++) {
+      const m0 = montageLeft + (x * n) / w,
+        m1 = montageLeft + ((x + 1) * n) / w;
+      if (m0 >= total) break;
+      const v = Math.max(peak(toRaw(m0)), peak(toRaw((m0 + m1) / 2)));
+      const dy = Math.max(0.65, v * h * WAVE_SCALE);
+      ctx.fillRect(x, h / 2 - dy, 1.18, dy * 2);
     }
-  }, [buffer, overview, width, height, parts, hiddenParts, l, r, p.frames, theme]);
+    // Where a cut was closed: a thin mark, so the splices stay visible.
+    ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--cut").trim();
+    for (let k = 1; k < p.spans.length; k++) {
+      const at = starts[k];
+      if (at < montageLeft) continue;
+      if (at > montageLeft + n) break;
+      ctx.fillRect(((at - montageLeft) * w) / n - 0.5, 0, 1, h);
+    }
+  }, [showMontage, buffer, overview, width, starts, montageLeft, n, p.spans, theme]);
   useLayoutEffect(() => {
     const canvas = mini.current;
     const ctx = beginPaint(canvas, "--mini");
@@ -705,6 +752,21 @@ export const Timeline = React.memo(function Timeline({
           );
         })}
       </div>
+      {showMontage && (
+        <div className="montageTrack">
+          <span className="montageLabel">Montaje</span>
+          <canvas
+            ref={strip}
+            onPointerDown={(e) => {
+              commit();
+              const box = e.currentTarget.getBoundingClientRect();
+              const m = montageLeft + ((e.clientX - box.left) / box.width) * n;
+              place(Math.round(toRaw(m)));
+            }}
+          />
+          <MontageCursor frame={sel[0]} toMontage={toMontage} left={montageLeft} n={n} />
+        </div>
+      )}
       <div className="mini">
         <canvas
           ref={mini}

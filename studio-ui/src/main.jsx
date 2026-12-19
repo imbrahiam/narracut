@@ -340,7 +340,7 @@ function App({ bridge }) {
     [precise, detail] = useState(false),
     [format, formatAs] = useState("mp3"),
     [part, selectionOnly] = useState(false),
-    [hidePastCuts, setHidePastCuts] = useState(() => localStorage.getItem("sona.hidePastCuts") === "1"),
+    [showMontage, setShowMontage] = useState(() => localStorage.getItem("sona.montageTrack") !== "0"),
     [overview, index] = useState([]),
     [peers, setPeers] = useState([]),
     [listener, setListener] = useState("astra"),
@@ -882,10 +882,10 @@ function App({ bridge }) {
     setAb(!ab);
     toast(ab ? "Escucha solo la versión elegida" : "Escucha crudo y después montaje");
   }
-  function togglePastCuts() {
-    const next = !hidePastCuts;
-    localStorage.setItem("sona.hidePastCuts", next ? "1" : "0");
-    setHidePastCuts(next);
+  function toggleMontage() {
+    const next = !showMontage;
+    localStorage.setItem("sona.montageTrack", next ? "1" : "0");
+    setShowMontage(next);
   }
   function markReviewed() {
     const cut = p?.parts.find(([a, b, kept]) => !kept && a <= sel[0] && b >= sel[1]);
@@ -1033,7 +1033,7 @@ function App({ bridge }) {
         }
         return;
       }
-      if (k === "o") togglePastCuts();
+      if (k === "o") toggleMontage();
       if (k === "l") transport("loop");
       if (k === "c") transport("continuous");
       if (k === "f") full();
@@ -1564,15 +1564,15 @@ function App({ bridge }) {
                         size="sm"
                         variant="ghost"
                         className="pastCuts"
-                        aria-pressed={hidePastCuts}
-                        onClick={togglePastCuts}
+                        aria-pressed={showMontage}
+                        onClick={toggleMontage}
                       >
-                        {hidePastCuts ? <EyeOff /> : <Eye />}
-                        {hidePastCuts ? "Cortes ocultos" : "Ocultar cortes"}
+                        {showMontage ? <Eye /> : <EyeOff />}
+                        Montaje abajo
                       </Button>
                     </TooltipTrigger>
                     <TooltipContent sideOffset={5}>
-                      <TipText tip={hidePastCuts ? "Mostrar los cortes ya escuchados · O" : "Ocultar los cortes ya escuchados, hasta el cursor · O"} />
+                      <TipText tip={showMontage ? "Ocultar la pista del montaje final · O" : "Ver abajo el montaje final, sin los cortes · O"} />
                     </TooltipContent>
                   </Tooltip>
                 </div>
@@ -1610,7 +1610,7 @@ function App({ bridge }) {
                     edit,
                     overview,
                     openItem,
-                    hidePastCuts,
+                    showMontage,
                     reviewedCuts: p?.reviewedCuts || [],
                     place,
                     resizeCut,

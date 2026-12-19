@@ -825,20 +825,18 @@ class Bridge(QObject):
         return zones
 
     def peaks(self, l, r, w):
-        # Once the background index exists, serve every zoom from RAM. Reading
-        # short windows directly from a large WAV on the UI thread caused the
-        # occasional freeze while scrolling or zooming.
-        if self.index is not None:
-            x = envelope(self.index, l, r, w)
-            y = x[:, 1] * 1.45 + x[:, 0] * 0.12
-        elif r - l <= self.p.rate * 16:
+        # The same measure at every zoom, the peak, so the speech keeps its size when
+        # zooming (a DAW's waveform): read exactly up close, from the index far away.
+        if r - l <= self.p.rate * 16:
             with sf.SoundFile(self.p.source) as f:
                 f.seek(l)
                 data = f.read(r - l, dtype="float32", always_2d=True)
             y = reduce_peaks(data, w)
+        elif self.index is not None:
+            y = envelope(self.index, l, r, w)[:, 0]
         else:
             return []
-        return np.clip(y * 2.35, 0, 1).round(4).tolist()
+        return np.clip(y * 1.9, 0, 1).round(4).tolist()
 
     def stop(self):
         if self.player:

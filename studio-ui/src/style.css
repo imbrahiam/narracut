@@ -2751,7 +2751,7 @@ button[data-slot="button"][data-variant="ghost"] {
   border-radius: 3px;
 }
 
-/* "Ocultar cortes": a labeled toggle, so it reads without hovering. */
+/* "Montaje abajo": a labeled toggle, so it reads without hovering. */
 .tools .pastCuts {
   gap: 6px;
   color: var(--sub);
@@ -2759,4 +2759,38 @@ button[data-slot="button"][data-variant="ghost"] {
 .tools .pastCuts[aria-pressed="true"] {
   color: var(--primary);
   background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
+
+/* The final montage under the editable crudo: cuts collapsed, same scale. */
+.montageTrack {
+  position: relative;
+  flex: 0 0 clamp(64px, 11vh, 104px);
+  border-top: 1px solid var(--divider);
+  background: color-mix(in srgb, var(--success) 4%, transparent);
+  cursor: pointer;
+  overflow: hidden;
+}
+.montageTrack canvas {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.montageTrack .montageLabel {
+  position: absolute;
+  top: 6px;
+  left: 10px;
+  z-index: 3;
+  padding: 2px 8px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
+  font-size: 13px;
+  font-weight: 560;
+  color: var(--sub);
+  pointer-events: none;
+}
+.montageTrack .cursor {
+  top: 0;
+  bottom: 0;
+  z-index: 3;
 }
