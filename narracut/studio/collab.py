@@ -63,6 +63,12 @@ def clean(name):
     return name
 
 
+def same(a, b):
+    """People are names, and a name is the same person whatever its case:
+    "Brahiam" saved on one machine and "brahiam" in the split are one person."""
+    return bool(a) and bool(b) and a.casefold() == b.casefold()
+
+
 def slug(name):
     return re.sub(r"[^\w.-]", "_", name, flags=re.UNICODE)
 
@@ -316,7 +322,7 @@ class Log:
     def people(self):
         out = {}
         for c in self.changes.values():
-            p = out.setdefault(c["author"], {"name": c["author"], "changes": 0, "time": 0})
+            p = out.setdefault(c["author"].casefold(), {"name": c["author"], "changes": 0, "time": 0})
             p["changes"] += 1
             p["time"] = max(p["time"], c["time"])
         return sorted(out.values(), key=lambda p: -p["time"])
@@ -330,11 +336,12 @@ class Log:
         for c in self.ordered():
             if c["author"].strip().lower() in ("astra", "sona"):
                 continue
+            key = c["author"].casefold()
             p = out.setdefault(
-                c["author"], {"name": c["author"], "changes": 0, "time": 0, "first": c["time"]}
+                key, {"name": c["author"], "changes": 0, "time": 0, "first": c["time"]}
             )
             if p["changes"] == 0:
-                order.append(c["author"])
+                order.append(key)
             p["changes"] += 1
             p["time"] = max(p["time"], c["time"])
         return [out[name] for name in order]
@@ -416,7 +423,7 @@ def read_presence(folder, key, exclude=None, exclude_device=None, max_age=PRESEN
         device = data.get("device") or ""
         if (
             data.get("key") != key
-            or (author == exclude and (exclude_device is None or device == exclude_device))
+            or (same(author, exclude) and (exclude_device is None or device == exclude_device))
             or pos is None
             or type(pos) is not int
             or now - stamp > max_age

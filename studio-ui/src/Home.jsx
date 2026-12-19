@@ -2,6 +2,7 @@ import "./navigation.css";
 import { Opening } from "./Pipeline";
 import { Assistant } from "./Assistant";
 import { Commands } from "./Commands";
+import { Avatar } from "./Avatar";
 import React, { useEffect, useState } from "react";
 import {
   AudioLines,
@@ -92,7 +93,19 @@ export function Home({
 }) {
   const editing = !!project;
   const [rows, setRows] = useState([]),
+    [me, setMe] = useState(""),
     [collapsed, collapse] = useState(false);
+  // Who is using Sona here: the collaboration name, or the account name until one is saved.
+  useEffect(() => {
+    cmd("profile").then((v) => v?.name && setMe(v.name));
+    const onState = (event) => {
+      const [name, x] = event.detail;
+      if ((name === "state" || name === "loaded") && x?.author)
+        setMe(x.collab?.author || x.author);
+    };
+    window.addEventListener("studio", onState);
+    return () => window.removeEventListener("studio", onState);
+  }, []);
   const search = () => commands.open("all");
   const shortcut = navigator.platform.includes("Mac") ? "⌘K" : "Ctrl K";
   function navigate(event) {
@@ -286,8 +299,10 @@ export function Home({
           {!rows.length && <p>Aún no hay proyectos recientes</p>}
         </div>
         <div className="railFoot">
-          <img src="./sona.svg" alt="" width="25" height="25" />
-          Sona
+          <Avatar name={me || "Sona"} size={26} />
+          <span className="railUser" title={me}>
+            {me || "Sona"}
+          </span>
           <div className="push" />
           <Theme {...{ theme, change }} />
         </div>

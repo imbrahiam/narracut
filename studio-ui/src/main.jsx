@@ -287,8 +287,9 @@ function App({ bridge }) {
     [opening, setOpening] = useState(false),
     [discard, setDiscard] = useState(false),
     [clip, setClip] = useState(null),
-    [behavior, setBehavior] = useState("once"),
-    [ab, setAb] = useState(() => localStorage.getItem("sona.ab") !== "0"),
+    // Listening through the montage is the default: continuous, one version at a time.
+    [behavior, setBehavior] = useState("continuous"),
+    [ab, setAb] = useState(() => localStorage.getItem("sona.abPair") === "1"),
     [jumping, setJumping] = useState(false),
     [jumpParts, setJumpParts] = useState(["0", "0", "0", "000"]),
     [speed, setSpeed] = useState(() => Number(localStorage.getItem("sona.speed")) || 1),
@@ -501,7 +502,7 @@ function App({ bridge }) {
     playhead.set(null);
     palette("");
     setClip(null);
-    setBehavior("once");
+    setBehavior("continuous");
     audioRange.current = null;
     setPipeline(data?.pipeline || {});
     setPeers([]);
@@ -796,7 +797,7 @@ function App({ bridge }) {
     if (playing) start(target, f, behavior === "continuous" ? p.frames : f + n, ongoing());
   }
   function toggleAb() {
-    localStorage.setItem("sona.ab", ab ? "0" : "1");
+    localStorage.setItem("sona.abPair", ab ? "0" : "1");
     setAb(!ab);
     toast(ab ? "Escucha solo la versión elegida" : "Escucha crudo y después montaje");
   }
@@ -832,12 +833,13 @@ function App({ bridge }) {
       return;
     }
     if (pauseAt.current && pauseAt.current[0] < pauseAt.current[1]) {
+      // After opening there is no last range yet: the chosen behavior decides.
       const last = audioRange.current;
       start(
         target,
         pauseAt.current[0],
         last?.b ?? pauseAt.current[1],
-        last?.how,
+        last?.how ?? behavior,
         last?.origin,
       );
     } else if (file) start(target, 0, file.frames);

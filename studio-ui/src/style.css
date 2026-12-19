@@ -651,6 +651,71 @@ h1 {
 .territory.mine span {
   opacity: 1;
 }
+/* One avatar for every person: rail footer, off-screen chips and the overview. */
+.avatar {
+  display: inline-grid;
+  place-items: center;
+  flex: none;
+  width: var(--size);
+  height: var(--size);
+  border-radius: 50%;
+  background: var(--peer);
+  color: #fff;
+  font-size: calc(var(--size) * 0.5);
+  font-weight: 640;
+  line-height: 1;
+  letter-spacing: 0;
+}
+.peerEdges {
+  position: absolute;
+  bottom: 37px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  z-index: 5;
+}
+.peerEdges.before {
+  left: 6px;
+  align-items: flex-start;
+}
+.peerEdges.after {
+  right: 6px;
+  align-items: flex-end;
+}
+.peerEdges button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 8px 0 5px;
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  border: 1px solid color-mix(in srgb, var(--peer) 45%, transparent);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 560;
+  white-space: nowrap;
+  box-shadow: 0 1px 3px rgb(0 0 0 / 0.12);
+}
+.peerEdges.after button {
+  padding: 0 5px 0 8px;
+}
+.peerEdges button:hover {
+  background: color-mix(in srgb, var(--peer) 12%, var(--panel));
+}
+.peerEdges button svg {
+  width: 15px;
+  height: 15px;
+  color: var(--peer);
+}
+.peerEdges button time {
+  color: var(--sub);
+  font-variant-numeric: tabular-nums;
+}
+.peerEdges button.listening .avatar,
+.mini .miniPeer.listening .avatar {
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--peer) 35%, transparent);
+}
 .peerCursor span {
   position: absolute;
   top: 2px;
@@ -748,6 +813,26 @@ h1 {
   width: 7px;
   height: 7px;
   border-radius: 1px;
+}
+/* A collaborator's line on the overview: always visible, click to go there. */
+.mini .miniPeer {
+  top: 0;
+  bottom: 0;
+  width: 2px;
+  height: auto;
+  margin-left: -1px;
+  border-radius: 0;
+  background: var(--peer);
+  z-index: 6;
+  cursor: pointer;
+}
+.mini .miniPeer .avatar {
+  position: absolute;
+  top: 50%;
+  left: 1px;
+  /* Slides from the right of the line at the start to its left at the end, never clipped. */
+  transform: translate(calc(var(--at) * -100%), -50%);
+  outline: 2px solid var(--canvas);
 }
 .transport {
   justify-content: space-between;
@@ -1083,10 +1168,11 @@ nav .railTools {
   padding: 0 5px;
   color: var(--sub);
 }
-.railFoot > img {
-  width: 25px;
-  height: 25px;
-  flex: none;
+.railUser {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 .railFoot {
   font-weight: 520;

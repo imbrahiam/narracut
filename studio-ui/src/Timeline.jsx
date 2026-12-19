@@ -4,6 +4,8 @@ export const clamp = (v, l, r) => Math.min(r, Math.max(l, v));
 import { time } from "./time";
 export { time };
 import { reviewWindow, moveEdge } from "./review";
+import { Avatar, peerColor, samePerson } from "./Avatar";
+import { ChevronLeft, ChevronRight } from "lucide-react";
 const cache = new Map();
 // Keep guard audio on both sides so the next wheel frame already has peaks.
 export function preload(cmd, p, l, r) {
@@ -79,9 +81,6 @@ function beginPaint(canvas, token) {
   ctx.fillStyle = getComputedStyle(canvas).getPropertyValue(token).trim();
   return ctx;
 }
-const PEER_COLORS = ["#2563eb", "#dc2626", "#059669", "#d97706", "#7c3aed", "#0891b2"];
-const peerColor = (name) =>
-  PEER_COLORS[[...name].reduce((sum, ch) => sum + ch.codePointAt(0), 0) % PEER_COLORS.length];
 export function Timeline({
   place,
   resizeCut,
@@ -110,6 +109,15 @@ export function Timeline({
     [width, resize] = useState(0);
   const [l, r] = view,
     n = r - l,
+    // The same person on another device shows that device, to see where it was left.
+    peerLabel = (peer) =>
+      samePerson(peer.author, p.collab?.author) && peer.device
+        ? `${peer.author} · ${peer.device}`
+        : peer.author,
+    peerWhere = (peer) =>
+      peerLabel(peer) +
+      (peer.playing ? " · escuchando · " : " · en ") +
+      time(peer.pos / p.rate, true),
     x = (t) => ((t - l) / n) * 100;
   const [start, end] = review ? reviewWindow(review, p) : [0, 0];
   const buffer = useEnvelope(cmd, p, l, r, overview);
@@ -557,24 +565,43 @@ export function Timeline({
         <Cursor frame={pos ?? sel[0]} l={l} n={n} />
         {peers
           .filter((peer) => peer.pos >= l && peer.pos <= r)
-          .map((peer) => {
-            const samePerson = peer.author === p.collab?.author;
-            const label = samePerson && peer.device ? `${peer.author} · ${peer.device}` : peer.author;
-            return (
-              <div
-                key={peer.author + "|" + (peer.device || "")}
-                className={"peerCursor" + (peer.playing ? " listening" : "")}
-                style={{ left: x(peer.pos) + "%", "--peer": peerColor(peer.author) }}
-                title={
-                  label +
-                  (peer.playing ? " · escuchando · " : " · en ") +
-                  time(peer.pos / p.rate, true)
-                }
-              >
-                <span>{label}</span>
+          .map((peer) => (
+            <div
+              key={peer.author + "|" + (peer.device || "")}
+              className={"peerCursor" + (peer.playing ? " listening" : "")}
+              style={{ left: x(peer.pos) + "%", "--peer": peerColor(peer.author) }}
+              title={peerWhere(peer)}
+            >
+              <span>{peerLabel(peer)}</span>
+            </div>
+          ))}
+        {/* Lines off screen: a chip on the side where each one is, one click away. */}
+        {["before", "after"].map((side) => {
+          const away = peers.filter((peer) =>
+            side === "before" ? peer.pos < l : peer.pos > r,
+          );
+          return (
+            away.length > 0 && (
+              <div key={side} className={"peerEdges " + side}>
+                {away.map((peer) => (
+                  <button
+                    key={peer.author + "|" + (peer.device || "")}
+                    className={peer.playing ? "listening" : ""}
+                    style={{ "--peer": peerColor(peer.author) }}
+                    title={"Ir a " + peerWhere(peer)}
+                    onClick={() => fit(peer.pos, n)}
+                  >
+                    {side === "before" && <ChevronLeft />}
+                    <Avatar name={peer.author} size={18} />
+                    {peerLabel(peer)}
+                    <time>{time(peer.pos / p.rate)}</time>
+                    {side === "after" && <ChevronRight />}
+                  </button>
+                ))}
               </div>
-            );
-          })}
+            )
+          );
+        })}
       </div>
       <div className="mini">
         <canvas
@@ -598,6 +625,22 @@ export function Timeline({
             width: (n / p.frames) * 100 + "%",
           }}
         />
+        {peers.map((peer) => (
+          <button
+            key={peer.author + "|" + (peer.device || "")}
+            className={"miniPeer" + (peer.playing ? " listening" : "")}
+            style={{
+              left: (peer.pos / p.frames) * 100 + "%",
+              "--at": peer.pos / p.frames,
+              "--peer": peerColor(peer.author),
+            }}
+            title={"Ir a " + peerWhere(peer)}
+            onPointerDown={(e) => e.stopPropagation()}
+            onClick={() => fit(peer.pos, n === p.frames ? 8 * p.rate : n)}
+          >
+            <Avatar name={peer.author} size={16} />
+          </button>
+        ))}
         {p.items
           .filter((i) => i.reason === "Prioridad")
           .map((i) => (

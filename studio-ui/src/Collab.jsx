@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { RotateCcw, History, TriangleAlert } from "lucide-react";
 import { Button } from "./components/ui/button";
+import { samePerson } from "./Avatar";
 
 function stamp(frame, rate) {
   const s = Math.round((frame || 0) / rate);
@@ -66,9 +67,9 @@ export function Collab({ p, cmd, adopt }) {
     <div className="collab">
       <div className="people">
         {shared.people.map((person) => {
-          const zone = shared.territories?.find((t) => t.author === person.name);
+          const zone = shared.territories?.find((t) => samePerson(t.author, person.name));
           return (
-            <span key={person.name} className={person.name === shared.author ? "me" : ""}>
+            <span key={person.name} className={samePerson(person.name, shared.author) ? "me" : ""}>
               {person.name}
               <small>
                 {person.changes} cambios · {ago(person.time)}

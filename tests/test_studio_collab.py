@@ -107,6 +107,9 @@ class CollabTests(unittest.TestCase):
         self.assertEqual(
             collab.presence_path(self.folder, "María", "Mac").name, "María.Mac.presence.json"
         )
+        # A name is the same person whatever its case: this machine's line stays hidden.
+        mine = collab.read_presence(self.folder, "key-1", exclude="maría", exclude_device="Mac")
+        self.assertEqual([p["device"] for p in mine], ["Desktop"])
 
     def test_roster_counts_only_humans_for_the_split(self):
         ana = self.person("Ana")
@@ -116,6 +119,11 @@ class CollabTests(unittest.TestCase):
         luis = self.person("Luis")
         luis.merge()
         self.assertEqual([r["name"] for r in luis.collab.roster()], ["Ana"])
+        # The same name in another case is one person, in the roster and in the people list.
+        collab.Log(self.folder, "ana", ana.key).append([["keep", 7000, 8000, False]], "otra")
+        luis.merge()
+        self.assertEqual([r["name"] for r in luis.collab.roster()], ["Ana"])
+        self.assertEqual([r["name"] for r in luis.collab.people()].count("Ana"), 1)
 
     def test_kept_between_matches_the_whole_list_sum(self):
         spans = [(0, 100), (300, 700), (900, 48000)]
@@ -204,6 +212,11 @@ class BridgeCollab(unittest.TestCase):
         zones = b.state()["collab"]["territories"]
         self.assertEqual([(z["author"], z["a"], z["b"]) for z in zones],
                          [("Ana", 8000, 28000), ("Luis", 28000, 48000)])
+        self.assertEqual([z["mine"] for z in zones], [True, False])
+        # The split may spell the name in another case: it is still this person's part.
+        collab.write_split(root / collab.FOLDER, 0, ["ana", "Luis"])
+        zones = b.state()["collab"]["territories"]
+        self.assertEqual([(z["a"], z["mine"]) for z in zones], [(0, True), (24000, False)])
         luis_desktop = collab.Log(root / collab.FOLDER, "Luis Desktop", b.p.key)
         luis_desktop.append([], "otro equipo")
         b.merge_remote()

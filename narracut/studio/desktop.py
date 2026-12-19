@@ -655,11 +655,11 @@ class Bridge(QObject):
             names, start = split["people"], split["start"]
         else:
             names = [row["name"] for row in p.collab.roster()]
-            if p.collab.author not in names and p.collab.author.strip().lower() not in ("astra", "sona"):
+            if not any(collab.same(n, p.collab.author) for n in names) and p.collab.author.strip().lower() not in ("astra", "sona"):
                 names.append(p.collab.author)
             start = 0
         return [
-            {**t, "mine": t["author"] == p.collab.author}
+            {**t, "mine": collab.same(t["author"], p.collab.author)}
             for t in divide_territories(p.total, names, start=start)
         ]
 
@@ -918,7 +918,7 @@ class Bridge(QObject):
                     "undone": c["id"] not in live,
                     "revert": bool(c.get("revert")),
                     "conflict": c["id"] in flagged,
-                    "mine": c["author"] == p.collab.author,
+                    "mine": collab.same(c["author"], p.collab.author),
                 }
                 for c in reversed(p.collab.ordered()[-300:])
             ]
@@ -1131,6 +1131,7 @@ class Bridge(QObject):
                 "peaks",
                 "drag",
                 "presence",
+                "profile",
             ):
                 raise ValueError("Abriendo proyecto…")
             if name == "drag":
@@ -1140,6 +1141,9 @@ class Bridge(QObject):
                 return json.dumps(self.state())
             if name == "library":
                 return json.dumps(library.recent(astra.HOME))
+            if name == "profile":
+                author = p.collab.author if p is not None and p.collab is not None else collab.author_name()
+                return json.dumps({"name": author})
             if name == "home":
                 self.leave()
                 self.p = self.index = None
