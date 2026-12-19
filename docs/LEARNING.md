@@ -35,6 +35,13 @@ Así, los proyectos procesados en uno y otro equipo alimentan los mismos modelos
 - **Cortes:** los mismos 23 estrictos y 50 borradores del modelo principal.
 - **Texto:** coincide salvo en algún nombre dudoso, donde los dos motores empatan dentro del redondeo de bfloat16.
 
+La misma prueba se repitió en Windows 10, en una RTX 3070 con CUDA 12.8 y torch 2.11, el 2026-12-19. Se compara con el Mac:
+- **Velocidad:** 6 min de audio en 64 s, contando la carga de los modelos.
+- **Texto:** 128 de 134 intervenciones idénticas y un acuerdo del 99,4 % por palabra.
+- **Reglas:** los mismos 7 cortes.
+- **Cortes estrictos:** los mismos 23 en multimodal y 25 de 26 en tiempo+texto.
+- **Consenso:** los 10 cortes del Mac más uno.
+
 ```sh
 uv sync --locked --extra model                              # torch con CUDA 12.8 en Windows; mlx en Apple Silicon
 uv run python -m narracut.learning.setup fetch              # los dos codificadores públicos, con su huella
