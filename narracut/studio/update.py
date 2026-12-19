@@ -141,11 +141,25 @@ function Stop-Lingerers {
             Stop-Process -Force -ErrorAction SilentlyContinue
     }
 }
+function Clean-Leftovers {
+    # Residues of earlier runs: unpack folders, last run's script folder and set-aside installs.
+    $own = Split-Path $PSCommandPath
+    Get-ChildItem $env:TEMP -Directory -Filter "sona-update-*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -ne $own } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    Get-ChildItem (Split-Path $Target) -Directory -Filter "Sona.old-*" -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -ne $Target } |
+        Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+}
+"" | Out-File -FilePath $log -Encoding utf8 -Force
 $backup = $null
+$work = $null
+$fromBackup = $false
 try {
     Log "inicio: zip=$Zip target=$Target"
+    Clean-Leftovers
     # Unpack before waiting for Sona to exit wastes no time once it closes.
-    $work = Join-Path $env:TEMP ("sona-update-" + [guid]::NewGuid().ToString("N"))
+    $work = Join-Path $env:TEMP ("sona-update-work-" + [guid]::NewGuid().ToString("N"))
     Expand-Archive -Path $Zip -DestinationPath $work -Force
     Get-ChildItem -Recurse -File (Join-Path $work "Sona") | Unblock-File
     Wait-Process -Id $Wait -ErrorAction SilentlyContinue
@@ -169,24 +183,29 @@ try {
     Log "actualizado y relanzado"
     if ($backup) { Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue }
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+    Remove-Item (Split-Path $PSCommandPath) -Recurse -Force -ErrorAction SilentlyContinue
 } catch {
     Log ("ERROR: " + $_.Exception.Message)
+    if ($work) { Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue }
     # Never leave the user without Sona: relaunch whatever install remains.
     try {
         $exe = Join-Path $Target "Sona.exe"
         if ((Test-Path $exe) -and -not (Get-Process Sona -ErrorAction SilentlyContinue)) {
             Start-Process -FilePath $exe -WorkingDirectory $Target
+            if ($backup) { Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue }
         } elseif ($backup -and (Test-Path (Join-Path $backup "Sona.exe"))) {
+            $fromBackup = $true  # the set-aside folder is the running install now; keep it
             Start-Process -FilePath (Join-Path $backup "Sona.exe") -WorkingDirectory $backup
         }
     } catch { Log ("ERROR al relanzar: " + $_.Exception.Message) }
+    Remove-Item (Split-Path $PSCommandPath) -Recurse -Force -ErrorAction SilentlyContinue
 }
 """
 
 MAC = """while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
 work=$(mktemp -d)
+trap 'rm -rf "$work" "$(dirname "$0")"' EXIT
 ditto -x -k "$2" "$work" && rm -rf "$3" && mv "$work/Sona.app" "$3" && xattr -dr com.apple.quarantine "$3"
-rm -rf "$work"
 open "$3"
 """
 
