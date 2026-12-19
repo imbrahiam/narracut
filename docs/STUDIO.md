@@ -63,6 +63,10 @@ El crudo se reparte en partes iguales entre las personas, nunca el montaje, así
 
 La identidad es tu nombre de colaboración, no el equipo ni la red, y no distingue mayúsculas: `Brahiam` y `brahiam` son la misma persona. Tu avatar y tu nombre aparecen al pie del panel de proyectos. Si no guardaste uno, Sona usa el nombre de tu cuenta del sistema. Si continúas en otro equipo, guarda el mismo nombre en ambos; si no, aparecerías como otra persona, aunque sin parte propia porque `reparto.json` fija las personas. La presencia sí es por equipo (`<nombre>.<equipo>.presence.json`), para que veas dónde lo dejaste en el otro. Deja que la carpeta termine de sincronizarse antes de seguir editando desde el otro equipo.
 
+### Actualizaciones
+
+La app instalada busca una versión nueva al abrir, en el servidor de colaboración. Usa el código de cualquier montaje compartido de ese equipo, o el que se dio al instalar. Si hay una versión nueva, la descarga en segundo plano, comprueba su huella y la instala al cerrar Sona; **Reiniciar ahora** la instala en ese momento. Codex se mantiene al día solo: si el que encuentra es más viejo que el que Sona trae fijado, instala esa versión para Sona. La sesión de ChatGPT se conserva, porque vive en la carpeta de Codex.
+
 ### Cerrar el montaje sin revisión
 
 En el diálogo de Astra, **Cerrar el montaje sin revisión** hace lo mismo que `finalize --decidir`, sin comandos. Astra escucha todo lo que sigue abierto y decide como editor del video, con cortes de cualquier duración y sin que nadie revise después. Valida lo que cambió y lee la trama. Lo que una persona confirmó no se toca. Puedes elegir que escuche Gemini en lugar de Astra cuando Astra no tenga cuota de audio. Lo que Astra ya escuchó se conserva. Si el proyecto no era compartido, Sona activa antes la colaboración con tu nombre, para que los cortes de Astra lleguen mientras sigues editando. Al terminar, Sona avisa cuántos avisos quedaron abiertos y vuelve a abrir el proyecto.

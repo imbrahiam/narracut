@@ -2,6 +2,7 @@
 
 import json
 import sys
+import urllib.error
 import urllib.parse
 import threading
 import time
@@ -29,7 +30,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from . import activity, astra, collab, finalize, ingest, library, memory, output, sync, triage
+from . import activity, astra, collab, finalize, ingest, library, memory, output, sync, triage, update
 from .__main__ import LABELS, Job, play
 from .acoustic import scan
 from .assistant import Assistant
@@ -86,6 +87,8 @@ class AnalysisJob(Job):
 
 
 class Bridge(QObject):
+    updated = Signal(str, str)  # (version, package path): a newer Sona is downloaded
+
     @Property(str, constant=True)
     def initialScheme(self):
         return QApplication.styleHints().colorScheme().name.lower()
@@ -142,6 +145,9 @@ class Bridge(QObject):
         self.since = time.time()
         self.poll = QTimer(self, interval=900)
         self.poll.timeout.connect(self.poll_tasks)
+        self.update_ready = None  # (version, path) of a downloaded newer Sona
+        self.update_applied = False
+        self.updated.connect(self.offer_update)
         # Internet sync of the shared folder: one exchange at a time, off the UI thread.
         self.sync_thread = None
         self.sync_done = None
@@ -268,6 +274,25 @@ class Bridge(QObject):
         if self.learn_thread is not None:
             self.learn_thread.join(seconds)
 
+    def check_update(self):
+        """Once per launch, in the background: fetch a newer Sona if the relay has one."""
+        if not getattr(sys, "frozen", False):
+            return
+
+        def run():
+            try:
+                entry = update.check()
+                if entry:
+                    self.updated.emit(entry["version"], str(update.download(entry)))
+            except (OSError, ValueError, KeyError, urllib.error.URLError):
+                pass  # offline or no channel: try again next launch
+
+        threading.Thread(target=run, daemon=True).start()
+
+    def offer_update(self, version, path):
+        self.update_ready = (version, Path(path))
+        self.send("updateReady", version)
+
     def sync_root(self):
         root = Path(self.p.origin) if self.p is not None else None
         return root if root is not None and root.is_dir() else None
@@ -335,6 +360,7 @@ class Bridge(QObject):
             if name:
                 collab.save_name(name)
             sync.join(root, code)
+            update.remember(*sync.parse_code(code))
             self.sync_status = {"at": time.time(), "error": ""}
             self.open_project(str(root))  # the shared logs and queue are here now
             return None
@@ -892,6 +918,7 @@ class Bridge(QObject):
             collab.save_name(name)
         (root / collab.FOLDER).mkdir(parents=True, exist_ok=True)
         sync.join(root, code)
+        update.remember(*sync.parse_code(code))
         if not (root / "draft" / "raw.json").is_file():
             raise ValueError("El servidor aún no tiene el proyecto completo; pide al anfitrión que abra Sona.")
         self.open_project(str(root))  # asks for the raw if its path is not on this machine
@@ -1337,10 +1364,17 @@ class Bridge(QObject):
                 "presence",
                 "profile",
                 "fullscreen",
+                "applyUpdate",
             ):
                 raise ValueError("Abriendo proyecto…")
             if name == "drag":
                 self.view.windowHandle().startSystemMove()
+                return "null"
+            if name == "applyUpdate":
+                if self.update_ready:
+                    update.apply(self.update_ready[1])
+                    self.update_applied = True
+                    QTimer.singleShot(0, self.view.close)
                 return "null"
             if name == "fullscreen":
                 self.view.toggle_full_screen()
@@ -1662,6 +1696,12 @@ class Window(QWebEngineView):
         if b.loader:  # only once the close is accepted, or the loader never clears
             b.loader.finished.disconnect(b.opened)
             b.loader.wait()
+        if b.update_ready and not b.update_applied:
+            try:
+                update.apply(b.update_ready[1])  # installs once Sona has exited
+                b.update_applied = True
+            except (OSError, ValueError):
+                pass
         b.assistant.shutdown()
         b.stop()
         if b.indexer:
@@ -1795,6 +1835,7 @@ def main():
             lambda ok: view.bridge.open_project(sys.argv[1]) if ok else None
         )
     view.showMaximized()
+    view.bridge.check_update()
     sys.exit(app.exec())
 
 

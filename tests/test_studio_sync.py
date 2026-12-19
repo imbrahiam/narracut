@@ -1,4 +1,5 @@
 import json
+import urllib.error
 import tempfile
 import threading
 import unittest
@@ -88,6 +89,31 @@ class SyncThroughRelay(unittest.TestCase):
         sync.step(self.host, self.config, device="Mac")
         self.assertTrue((self.host / "entrenamiento" / "20261220-pc.json").exists())
         self.assertEqual(json.loads((self.host / "draft" / "raw.json").read_text())["source"], raw["source"])
+
+    def test_sona_installs_and_updates_from_the_relay_with_an_invitation(self):
+        import hashlib
+
+        from narracut.studio import codex, update
+
+        package = b"PK fake package"
+        app = relay.DATA / "app"
+        app.mkdir()
+        (app / update.package()).write_bytes(package)
+        (app / "manifest.json").write_text(json.dumps({"version": "9.0.0", "files": {
+            update.package(): {"sha256": hashlib.sha256(package).hexdigest(), "size": len(package)}}}))
+        chan = {"url": self.url, "token": self.token}
+        with patch.object(update, "current", return_value="0.2.11"):
+            entry = update.check(chan)
+        self.assertEqual(entry["version"], "9.0.0")
+        path = update.download(entry, chan, folder=self.host / "descargas")
+        self.assertEqual(path.read_bytes(), package)
+        with patch.object(update, "current", return_value="9.0.0"):
+            self.assertIsNone(update.check(chan))  # already up to date
+        with self.assertRaises(urllib.error.HTTPError):
+            update.check({"url": self.url, "token": "x" * 43})
+        self.assertTrue(update.newer("0.2.12", "0.2.9"))
+        self.assertTrue(codex.older("0.172.0", "0.178.0"))
+        self.assertFalse(codex.older("0.178.0", "0.178.0"))
 
     def test_a_log_is_never_overwritten(self):
         sync.step(self.host, self.config, device="Mac")

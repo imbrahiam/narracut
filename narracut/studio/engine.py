@@ -4,7 +4,7 @@ import csv
 import hashlib
 import json
 import os
-from bisect import bisect_right
+from bisect import bisect_left, bisect_right
 from functools import lru_cache
 from pathlib import Path
 from tempfile import NamedTemporaryFile
@@ -24,22 +24,28 @@ def rows(path):
 
 
 def modify(spans, a, b, keep):
+    """Keep (restore) or cut [a, b) in sorted, non-overlapping spans. Only the spans
+    that touch the interval are rebuilt, found by binary search: replaying a long
+    shared history no longer walks the whole montage once per edit."""
     if a >= b:
         raise ValueError("Selecciona un intervalo en la onda.")
-    result = []
+    spans = list(spans)
     if keep:
-        for x, y in sorted([*spans, (a, b)]):
-            if result and x <= result[-1][1]:
-                result[-1] = (result[-1][0], max(y, result[-1][1]))
-            else:
-                result.append((x, y))
-    else:
-        for x, y in spans:
-            if x < a:
-                result.append((x, min(y, a)))
-            if y > b:
-                result.append((max(x, b), y))
-    return result
+        # Spans touching [a, b] merge with it, ends included.
+        lo = bisect_left(spans, a, key=lambda s: s[1])
+        hi = bisect_right(spans, b, key=lambda s: s[0])
+        if lo < hi:
+            a, b = min(a, spans[lo][0]), max(b, spans[hi - 1][1])
+        return [*spans[:lo], (a, b), *spans[hi:]]
+    lo = bisect_right(spans, a, key=lambda s: s[1])
+    hi = bisect_left(spans, b, key=lambda s: s[0])
+    pieces = []
+    for x, y in spans[lo:hi]:
+        if x < a:
+            pieces.append((x, a))
+        if y > b:
+            pieces.append((b, y))
+    return [*spans[:lo], *pieces, *spans[hi:]]
 
 
 def duration(spans, t):
@@ -206,13 +212,39 @@ def source_revision(path):
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
 
 
+DIGESTS = Path.home() / ".narracut" / "studio" / "digests.json"
+
+
 @lru_cache(maxsize=12)
 def verified_digest(path, revision):
+    """SHA-256 of the raw, remembered on disk while the file keeps the same device,
+    inode, size and times: reopening a multi-GB raw no longer reads it whole."""
     import narracut
 
+    key = str(Path(path).resolve())
+    try:
+        known = json.loads(DIGESTS.read_text()).get(key)
+    except (OSError, ValueError):
+        known = None
+    if known and tuple(known[0]) == tuple(revision):
+        return known[1]
     digest = narracut.digest(path)
     if source_revision(path) != revision:
         raise ValueError("El audio cambió durante la verificación.")
+    if revision[2] < 64 * 2**20:
+        return digest  # small files hash in an instant: nothing worth remembering
+    try:
+        DIGESTS.parent.mkdir(parents=True, exist_ok=True)
+        try:
+            table = json.loads(DIGESTS.read_text())
+        except (OSError, ValueError):
+            table = {}
+        table[key] = [list(revision), digest]
+        tmp = DIGESTS.with_suffix(".tmp")
+        tmp.write_text(json.dumps(table))
+        tmp.replace(DIGESTS)
+    except OSError:
+        pass  # only a speed-up
     return digest
 
 

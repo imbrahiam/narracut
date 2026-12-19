@@ -4,12 +4,17 @@ Installs or updates Sona on Windows for the current user, no administrator neede
     powershell -ExecutionPolicy Bypass -File install-windows.ps1                 # latest release
     powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Zip Sona.zip   # a downloaded zip
     powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Version v0.2.7
+    powershell -ExecutionPolicy Bypass -File install-windows.ps1 -Code "https://sona.brahiam.com#clave"
+
+With -Code it downloads from the collaboration relay instead of GitHub (the code of
+an invitation is enough, no GitHub account) and Sona later updates itself from there.
 
 It closes a running Sona, installs into %LOCALAPPDATA%\Programs\Sona, removes the
 "downloaded from the internet" mark so SmartScreen does not block the bundled DLLs,
 adds Start menu and desktop shortcuts, and runs the packaged smoke test.
 #>
 param(
+    [string]$Code = "",
     [string]$Zip = "",
     [string]$Version = "latest",
     [string]$Repo = "imbrahiam/narracut"
@@ -24,6 +29,22 @@ $work = Join-Path $env:TEMP ("sona-install-" + [guid]::NewGuid().ToString("N"))
 New-Item -ItemType Directory -Force -Path $work | Out-Null
 
 try {
+    if (-not $Zip -and $Code) {
+        $relay, $token = $Code.Trim().Split("#", 2)
+        $relay = $relay.TrimEnd("/")
+        $headers = @{ Authorization = "Bearer $token" }
+        $manifest = Invoke-RestMethod -Uri "$relay/v1/app" -Headers $headers
+        $entry = $manifest.files.$asset
+        if (-not $entry) { throw "El servidor no tiene $asset." }
+        Write-Host "Descargando Sona $($manifest.version)..."
+        $Zip = Join-Path $work $asset
+        Invoke-WebRequest -Uri "$relay/v1/app/$asset" -Headers $headers -OutFile $Zip
+        if ((Get-FileHash -Algorithm SHA256 $Zip).Hash.ToLower() -ne $entry.sha256) { throw "La descarga no coincide con la del servidor." }
+        # Sona updates itself from the same place afterwards.
+        $home2 = Join-Path $env:USERPROFILE ".narracut\studio"
+        New-Item -ItemType Directory -Force -Path $home2 | Out-Null
+        [IO.File]::WriteAllText((Join-Path $home2 "actualizaciones.json"), (@{ url = $relay; token = $token } | ConvertTo-Json -Compress))
+    }
     if (-not $Zip) {
         $Zip = Join-Path $work $asset
         $gh = Get-Command gh -ErrorAction SilentlyContinue

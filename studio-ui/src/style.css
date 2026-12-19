@@ -2318,6 +2318,27 @@ button[data-slot="button"][data-variant="ghost"] {
 .syncState.busy svg {
   color: var(--review);
 }
+.updateReady {
+  position: fixed;
+  right: 18px;
+  bottom: 18px;
+  z-index: 60;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 8px 8px 14px;
+  border-radius: var(--radius-pill);
+  background: var(--panel);
+  border: 1px solid var(--line);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
+  font-size: 14px;
+  color: var(--ink);
+}
+.updateReady > svg {
+  width: 16px;
+  height: 16px;
+  color: var(--review);
+}
 .closeOut {
   display: grid;
   gap: 10px;

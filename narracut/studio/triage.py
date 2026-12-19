@@ -4,6 +4,7 @@ import hashlib
 import json
 import re
 import sys
+from bisect import bisect_left
 import threading
 import time
 from concurrent.futures import ThreadPoolExecutor
@@ -122,7 +123,16 @@ def automatic(p, i, result):
 
 
 def window_words(p, l, r):
-    return [w for w in words(p) if l <= w[0] and w[1] <= r]
+    """The words wholly inside [l, r]; words are sorted by start, so only that stretch is read."""
+    listed = words(p)
+    out = []
+    for k in range(bisect_left(listed, l, key=lambda w: w[0]), len(listed)):
+        w = listed[k]
+        if w[0] > r:
+            break
+        if w[1] <= r:
+            out.append(w)
+    return out
 
 
 def cuts(data, listed, rate):

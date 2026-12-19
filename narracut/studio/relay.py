@@ -3,6 +3,9 @@
     python relay.py create          # new project space; prints its key
     python relay.py serve [PORT]    # serve /v1/files on PORT (8790)
 
+/v1/app serves Sona itself (manifest.json and the packages in DATA/app) to anyone
+holding a project key, so collaborators install and update without the private repo.
+
 It keeps, per project space, the files Sona shares between machines: every person's
 append-only log, the listening lines, the split and the files that define the project.
 It never sees audio. Standard library only, so it runs in a bare Python container.
@@ -13,6 +16,7 @@ import json
 import os
 import re
 import secrets
+import shutil
 import sys
 import threading
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -73,6 +77,28 @@ class Handler(BaseHTTPRequestHandler):
     def fail(self, code, message):
         self.reply(code, json.dumps({"error": message}).encode())
 
+    def known(self):
+        """Whether the request carries the key of an existing project space."""
+        token = self.headers.get("Authorization", "").removeprefix("Bearer ").strip()
+        return bool(re.fullmatch(r"[\w-]{32,128}", token)) and space_of(token).is_dir()
+
+    def app(self, path):
+        """The manifest or one package of the current Sona release, streamed."""
+        if not self.known():
+            return self.fail(401, "Clave de proyecto desconocida.")
+        name = path.removeprefix("/v1/app").strip("/") or "manifest.json"
+        if not re.fullmatch(r"[\w.-]{1,80}", name):
+            return self.fail(404, "No existe.")
+        target = DATA / "app" / name
+        if not target.is_file():
+            return self.fail(404, "No existe.")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json" if name.endswith(".json") else "application/octet-stream")
+        self.send_header("Content-Length", str(target.stat().st_size))
+        self.end_headers()
+        with target.open("rb") as f:
+            shutil.copyfileobj(f, self.wfile, 1024 * 1024)
+
     def target(self):
         """(space, name) for this request, or None after replying with the error."""
         auth = self.headers.get("Authorization", "")
@@ -91,6 +117,9 @@ class Handler(BaseHTTPRequestHandler):
         return space, name
 
     def do_GET(self):
+        path = self.path.split("?", 1)[0]
+        if path == "/v1/app" or path.startswith("/v1/app/"):
+            return self.app(path)
         found = self.target()
         if found is None:
             return

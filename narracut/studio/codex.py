@@ -55,6 +55,12 @@ def candidates():
     return [p for p in dict.fromkeys(paths) if p.is_file() and os.access(p, os.X_OK)]
 
 
+def older(found, pinned):
+    """Whether the Codex found ("0.172.0") is older than the one Sona pins."""
+    parse = lambda v: tuple(int(x) for x in str(v).split(".") if x.isdigit())  # noqa: E731
+    return bool(found) and parse(found) < parse(pinned)
+
+
 def homes():
     """Codex folders on this machine that may hold a ChatGPT session: the one Codex
     uses by default, CODEX_HOME, and where other installs and coding agents keep theirs."""

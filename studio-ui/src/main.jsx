@@ -311,6 +311,7 @@ function App({ bridge }) {
     [peers, setPeers] = useState([]),
     [listener, setListener] = useState("astra"),
     [syncInfo, setSyncInfo] = useState(null),
+    [updateReady, setUpdateReady] = useState(""),
     [progress, report] = useState(0),
     [loading, busy] = useState(true);
   const last = useRef(),
@@ -569,6 +570,7 @@ function App({ bridge }) {
       const [name, x] = raw.detail;
       if (name === "presence") setPeers(x || []);
       if (name === "sync") setSyncInfo(x);
+      if (name === "updateReady") setUpdateReady(x);
       if (name === "pipeline") setPipeline(x);
       if (name === "assistant" && x[0] === "selectionError") toast(x[1]);
       if (name === "opening") {
@@ -2007,6 +2009,15 @@ function App({ bridge }) {
             )}
           </DialogContent>
         </Dialog>
+      )}
+      {updateReady && (
+        <div className="updateReady" role="status">
+          <RefreshCw />
+          <span>Sona {updateReady} está lista · se instala al cerrar</span>
+          <Button size="sm" onClick={() => cmd("applyUpdate")}>
+            Reiniciar ahora
+          </Button>
+        </div>
       )}
       {message && (
         <button className="toast" onClick={() => tell("")}>

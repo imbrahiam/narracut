@@ -94,6 +94,10 @@ class Assistant(QObject):
             if self.stop.is_set():
                 self.status("missing")
                 return
+        def found(stage, version):
+            self.version = version
+            self.status(stage)
+
         if (
             action == "check"
             and self.phase == "ready"
@@ -111,11 +115,6 @@ class Assistant(QObject):
             self.client = None
             self.version = ""
             self.status("checking")
-
-            def found(stage, version):
-                self.version = version
-                self.status(stage)
-
             self.client = codex.discover(found)
             if not self.client and "install" not in self.repaired:
                 # Opening Sona sets itself up: no Codex anywhere, so install it now.
@@ -127,6 +126,23 @@ class Assistant(QObject):
         if not self.client:
             self.status("missing")
             return
+        if (
+            "codex" not in self.repaired
+            and codex.older(self.version, codex.VERSION)
+            and not (codex.PRIVATE / codex.EXE).exists()
+        ):
+            # Keep Codex current by itself: install the version Sona is pinned to, just for
+            # Sona. The ChatGPT session lives in the Codex folder, so it carries over.
+            self.repaired.add("codex")
+            try:
+                self.status("install")
+                codex.install(lambda percent: self.update.emit("progress", percent), self.stop)
+                fresh = None if self.stop.is_set() else codex.discover(found)
+                if fresh is not None:
+                    self.client.close()
+                    self.client = fresh
+            except (OSError, ValueError):
+                pass  # the Codex already found keeps working
         if self.client.account != "chatgpt":
             # ChatGPT is optional: without a session Sona works and offers to connect.
             if action != "login":
