@@ -99,6 +99,54 @@ try {
 
     $check = Start-Process -FilePath $exe -ArgumentList "--check" -Wait -PassThru -WindowStyle Hidden
     if ($check.ExitCode -ne 0) { throw "La prueba de arranque falló (código $($check.ExitCode))." }
+
+    # Register in Apps / Programs and Features so Sona can be uninstalled from Windows.
+    $uninstallScript = @'
+param([string]$Target = "")
+$ErrorActionPreference = "SilentlyContinue"
+$copy = Join-Path $env:TEMP "sona-uninstall.ps1"
+if (-not $Target) { $Target = Split-Path $PSCommandPath }
+if ($PSCommandPath -ne $copy) {
+    Copy-Item $PSCommandPath $copy -Force
+    Start-Process powershell.exe -ArgumentList "-NoProfile", "-ExecutionPolicy", "Bypass", "-WindowStyle", "Hidden", "-File", $copy, "-Target", $Target
+    exit
+}
+Get-Process Sona, QtWebEngineProcess -ErrorAction SilentlyContinue |
+    Where-Object { $_.Path -and $_.Path.StartsWith($Target) } |
+    Stop-Process -Force -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 400
+foreach ($folder in @([Environment]::GetFolderPath("Programs"), [Environment]::GetFolderPath("Desktop"))) {
+    Remove-Item (Join-Path (Join-Path $folder "Sona") "Sona.lnk") -Force -ErrorAction SilentlyContinue
+    Remove-Item (Join-Path $folder "Sona.lnk") -Force -ErrorAction SilentlyContinue
+}
+Remove-Item (Join-Path [Environment]::GetFolderPath("Programs") "Sona") -Recurse -Force -ErrorAction SilentlyContinue
+Remove-Item "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sona" -Recurse -Force -ErrorAction SilentlyContinue
+for ($i = 0; $i -lt 16; $i++) {
+    if (-not (Test-Path $Target)) { break }
+    Remove-Item -Recurse -Force $Target -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 300
+}
+Remove-Item $PSCommandPath -Force -ErrorAction SilentlyContinue
+'@
+    $uninstallPs1 = Join-Path $target "uninstall.ps1"
+    [IO.File]::WriteAllText($uninstallPs1, $uninstallScript)
+    $key = "HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\Sona"
+    New-Item -Force -Path $key | Out-Null
+    $stamp = Get-ChildItem -Recurse -File $target -Filter VERSION |
+        Where-Object { $_.FullName -like "*narracut\studio\VERSION*" } | Select-Object -First 1
+    $props = @{
+        DisplayName     = "Sona"
+        Publisher       = "Brahiam"
+        InstallLocation = $target
+        DisplayIcon     = $exe
+        UninstallString = "powershell.exe -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$uninstallPs1`""
+        EstimatedSize   = [int]((Get-ChildItem -Recurse -File $target | Measure-Object Length -Sum).Sum / 1KB)
+        NoModify        = 1
+        NoRepair        = 1
+    }
+    if ($stamp) { $props.DisplayVersion = (Get-Content $stamp.FullName -Raw).Trim() }
+    foreach ($name in $props.Keys) { New-ItemProperty -Path $key -Name $name -Value $props[$name] -Force | Out-Null }
+
     Write-Host "Sona instalada en $target. Ábrela desde Inicio o el escritorio."
 } finally {
     Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
