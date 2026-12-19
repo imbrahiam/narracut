@@ -20,7 +20,7 @@ El flujo ordinario exige decisiones editoriales antes del render. La reconstrucc
 
 - [Edición, transcripción, revisión y entrega](docs/AUDIO.md)
 - [Modelo local de edición, entrenamiento y evaluación](docs/LEARNING.md)
-- [Guía para agentes](.agents/skills/narracut/SKILL.md)
+- [Guía para agentes](.agents/skills/narracut/SKILL.md) · [Preparar un equipo para colaborar](AGENTS.md)
 - [Fuentes y viñetas](docs/VISUAL.md) · [Plan audiovisual](docs/ROADMAP.md) · [Ensayos iniciales](docs/ENSAYOS.md)
 
 Para evaluar tomas desde el WAV con los modelos locales instalados, usa `work/asr-lab/env/bin/python -m narracut.learning FUENTE.wav work/learning/nueva --boundaries`. Para probar los empalmes interiores y la segunda escucha de huecos usa una carpeta nueva y añade `--session obra-sesion-01 --render context`. Consulta la [guía de entrenamiento y evaluación 04](docs/LEARNING.md#empalmes-interiores-y-evaluación-04).

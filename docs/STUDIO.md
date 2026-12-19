@@ -87,6 +87,8 @@ Cada equipo guarda la dirección y la clave en `sincronizar.json`, en la raíz d
 
 ### Preparar otro equipo (o darle las instrucciones a su agente)
 
+Lo más corto es `uv run python -m narracut.studio.join "<código>" --aup4 original.aup4 --nombre Mark` (o `--raw input.wav`). Ese comando extrae el crudo, baja el montaje, comprueba la huella, guarda el nombre y el canal de actualizaciones, y abre el proyecto una vez para verificarlo. [AGENTS.md](../AGENTS.md) describe la preparación completa para que el agente de quien clona el repositorio la haga solo. Paso a paso:
+
 La carpeta del montaje conserva el mismo nombre en todos los equipos y se comparte entera; la ruta completa puede diferir. La identidad del proyecto no depende de la ruta ni del nombre de la carpeta, sino de la huella del crudo, el plan y la cola, así que dos copias con el mismo contenido son el mismo proyecto.
 
 1. Instala Sona desde *Releases* (o clona el repositorio y ejecuta `uv sync --locked --extra studio` con Python 3.12 y FFmpeg).

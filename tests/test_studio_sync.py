@@ -154,3 +154,49 @@ class SyncThroughRelay(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class JoinFromTheCommandLine(unittest.TestCase):
+    """What a collaborator's agent runs: invitation + their raw -> a montage that opens."""
+
+    def test_a_new_machine_joins_with_its_own_raw_and_the_project_opens(self):
+        import numpy as np
+        import soundfile as sf
+
+        from narracut import digest
+        from narracut.studio import collab, join, update
+
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(relay, "DATA", tmp / "relay"))
+        self.enterContext(patch.object(relay.Handler, "log_message", lambda *_: None))
+        self.enterContext(patch.object(collab, "NAME", tmp / "autor.json"))
+        self.enterContext(patch.object(update, "CHANNEL", tmp / "actualizaciones.json"))
+        token = relay.create()
+        server = ThreadingHTTPServer(("127.0.0.1", 0), relay.Handler)
+        threading.Thread(target=server.serve_forever, daemon=True).start()
+        self.addCleanup(server.server_close)
+        self.addCleanup(server.shutdown)
+        code = f"http://127.0.0.1:{server.server_port}#{token}"
+
+        host, raw = tmp / "mac", tmp / "theirs" / "input.wav"
+        raw.parent.mkdir()
+        sf.write(raw, np.zeros(48000), 48000)
+        (host / "draft").mkdir(parents=True)
+        (host / "colaboracion").mkdir()
+        sha = digest(raw)
+        meta = {"source": "/Users/brahiam/obra/input.wav", "source_sha256": sha, "frames": 48000}
+        (host / "draft" / "raw.json").write_text(json.dumps(meta))
+        (host / "draft" / "plan.json").write_text(json.dumps({"source_sha256": sha, "spans": [[0, 48000]]}))
+        sync.step(host, {"url": code.split("#")[0], "token": token, "host": True}, device="Mac")
+
+        guest = tmp / "pc"
+        got = join.run(code, guest, raw=raw, name="Mark", log=lambda *_: None)
+        self.assertEqual(got["colaboras_como"], "Mark")
+        self.assertEqual(json.loads((guest / "draft" / "raw.json").read_text())["source"], str(raw.resolve()))
+        self.assertFalse(sync.read_config(guest)["host"])
+        self.assertEqual(json.loads(update.CHANNEL.read_text())["token"], token)
+
+        other = tmp / "other.wav"
+        sf.write(other, np.ones(48000) * 0.1, 48000)
+        with self.assertRaises(SystemExit):  # a different recording is refused
+            join.run(code, tmp / "pc2", raw=other, log=lambda *_: None)
