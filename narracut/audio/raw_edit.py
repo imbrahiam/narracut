@@ -230,7 +230,7 @@ def assemble(parts, db, drops, edges=None, internal=None):
 
 
 def run(source, utterances, out, decisions=None):
-    spec = json.loads(utterances.read_text())
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
     sha = digest(source)
     if sha != spec["source_sha256"]:
         raise ValueError("Wrong raw recording")
@@ -238,7 +238,7 @@ def run(source, utterances, out, decisions=None):
     drops = auto(parts)
     annotations = {}
     if decisions:
-        annotations = json.loads(decisions.read_text())
+        annotations = json.loads(decisions.read_text(encoding="utf-8"))
         if annotations["utterances_sha256"] != digest(utterances):
             raise ValueError("Wrong annotations")
         validate_choices(parts, annotations, spec["frames"])

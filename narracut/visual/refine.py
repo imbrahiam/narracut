@@ -48,7 +48,7 @@ def seam(im, text, top=0):
 
 
 def refine(folder, number):
-    data = json.loads((folder / "scenes.json").read_text())
+    data = json.loads((folder / "scenes.json").read_text(encoding="utf-8"))
     row = data["scenes"][number - 1]
     im = Image.open(folder / row["file"]).convert("RGB")
     cut = seam(im, row["text"], row["box"][1])
@@ -63,7 +63,7 @@ def refine(folder, number):
     (directory / "seam.json").write_text(
         json.dumps(
             {"file": row["file"], "y_by_column": cut.tolist(), "status": "needs_review"}
-        )
+        ), encoding="utf-8"
     )
     print(directory)
 

@@ -150,7 +150,7 @@ def pair_features(parts, units, states, alternate):
 def build(folder, utterances, literal, second):
     spec, meta = read_parts(utterances, folder)
     _, units, base = load(folder)
-    other = json.loads((second / "encoder.json").read_text())
+    other = json.loads((second / "encoder.json").read_text(encoding="utf-8"))
     if not (
         other["source"] == meta["source"]
         and other["utterances"] == meta["utterances"]
@@ -162,7 +162,7 @@ def build(folder, utterances, literal, second):
     states = np.load(second / "states.npy").astype(np.float32)
     if states.shape[:2] != (len(units), 2):
         raise ValueError("Missing second pass")
-    alternate = aligned_words(spec, json.loads(literal.read_text()), units)
+    alternate = aligned_words(spec, json.loads(literal.read_text(encoding="utf-8")), units)
     x, targets = pair_features(spec["parts"], units, states, alternate)
     # Pool full encoder vectors over context. Use only the first pass timing and lexical columns.
     lexical = base[:, [*range(19), 21, 22, 23, 27, 28, 29]]

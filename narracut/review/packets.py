@@ -26,7 +26,7 @@ def prepare(source, out, seconds=23):
     manifest = directory / "packets.json"
     saved = {}
     if manifest.exists():
-        data = json.loads(manifest.read_text())
+        data = json.loads(manifest.read_text(encoding="utf-8"))
         if data["sha256"] != sha:
             raise ValueError("Source mismatch")
         saved = {p["start"]: p for p in data["parts"]}

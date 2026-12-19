@@ -84,7 +84,7 @@ def subtract(spans, cuts):
 def revise(parent, corrections, out):
     previous = parent / "revision.json"
     meta = json.loads(
-        (previous if previous.exists() else parent / "conform.json").read_text()
+        (previous if previous.exists() else parent / "conform.json").read_text(encoding="utf-8")
     )
     raw_sha = meta["source_sha256"] if previous.exists() else meta["sha256"]
     if (
@@ -95,10 +95,10 @@ def revise(parent, corrections, out):
     raw = Path(meta["source"])
     if digest(raw) != raw_sha or digest(parent / "edit.wav") != meta["edit_sha256"]:
         raise ValueError("Draft or source changed")
-    with (parent / "timeline.csv").open() as f:
+    with (parent / "timeline.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     spans = [(int(r["source_in_frame"]), int(r["source_out_frame"])) for r in rows]
-    cuts = json.loads(corrections.read_text())
+    cuts = json.loads(corrections.read_text(encoding="utf-8"))
     if cuts["parent_sha256"] != meta["edit_sha256"] or cuts["map_sha256"] != digest(
         parent / "timeline.csv"
     ):

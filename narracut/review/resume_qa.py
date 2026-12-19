@@ -44,7 +44,7 @@ def missing(parts, frames, rate):
 
 def resume(parent, job, cache, stage, send=False, max_requests=None):
     budget = RequestBudget(max_requests)
-    meta = json.loads((job / "revision.json").read_text())
+    meta = json.loads((job / "revision.json").read_text(encoding="utf-8"))
     old = parent / stage
     new = job / stage
     oldsha = digest(old)
@@ -54,7 +54,7 @@ def resume(parent, job, cache, stage, send=False, max_requests=None):
             (parent, oldsha, meta["parent_sha256"]),
             (job, newsha, meta["edit_sha256"]),
         ]:
-            manifest = json.loads((folder / "voice.json").read_text())
+            manifest = json.loads((folder / "voice.json").read_text(encoding="utf-8"))
             if manifest["sha256"] != sha or manifest["source_sha256"] != edit:
                 raise ValueError("Master mismatch")
     elif oldsha != meta["parent_sha256"] or newsha != meta["edit_sha256"]:
@@ -69,13 +69,13 @@ def resume(parent, job, cache, stage, send=False, max_requests=None):
     parts = []
     prior = parent / (Path(stage).stem + "-qa.json")
     if prior.exists():
-        existing = json.loads(prior.read_text())
+        existing = json.loads(prior.read_text(encoding="utf-8"))
         if existing["sha256"] != oldsha or existing["mode"] != "qa":
             raise ValueError("Wrong previous QA report")
         candidates = [(prior, item) for item in existing["parts"]]
     else:
         candidates = [
-            (path, json.loads(path.read_text()))
+            (path, json.loads(path.read_text(encoding="utf-8")))
             for path in sorted(prev.glob("*-*-*.json"))
         ]
     with sf.SoundFile(old) as f, sf.SoundFile(new) as g:

@@ -664,7 +664,7 @@ class Bridge(QObject):
             data["resume"] = self.resume
         if self.covered is not None:
             data["covered"] = self.covered
-        temp.write_text(json.dumps(data))
+        temp.write_text(json.dumps(data), encoding="utf-8")
         temp.replace(self.meta)
 
     def state(self):

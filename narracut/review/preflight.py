@@ -99,7 +99,7 @@ def pauses(path):
 
 
 def scan(job, model=None):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     if digest(Path(state["source"])) != state["sha256"]:
         raise ValueError("Source changed")
     count = len(state["chunks"])
@@ -128,7 +128,7 @@ def scan(job, model=None):
     }
     target = job / "cues.json"
     tmp = target.with_suffix(".tmp")
-    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n")
+    tmp.write_text(json.dumps(out, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     tmp.replace(target)
     print(
         count,

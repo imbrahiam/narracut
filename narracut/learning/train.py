@@ -99,7 +99,7 @@ def fit(x, y, dev_x, dev_y, dest, seed, additional):
 def train(folder, job, out, *, seeds=3, feedback=(), human=None):
     meta, units, x = load(folder)
     raw = job_metadata(job)
-    plan = json.loads((job / "plan.json").read_text())
+    plan = json.loads((job / "plan.json").read_text(encoding="utf-8"))
     if (
         not (job / "raw.json").is_file()
         or raw["source_sha256"] != meta["source"]

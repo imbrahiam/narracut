@@ -50,7 +50,7 @@ def run(root, breaths=None, sure=0.9, doubt=0.5):
             raise FileNotFoundError(f"Falta {need}: ejecuta narracut.learning con --render cascade")
     if (root / "studio.json").exists():
         raise FileExistsError("El proyecto ya tiene ediciones en studio.json")
-    source = json.loads((draft / "raw.json").read_text())["source"]
+    source = json.loads((draft / "raw.json").read_text(encoding="utf-8"))["source"]
     shutil.copy2(root / "cascade" / "pendientes.csv", root / "pendientes.csv")
     summary = {"words": words(utterances, root / "palabras.json", sf.info(source).samplerate)}
     if breaths:

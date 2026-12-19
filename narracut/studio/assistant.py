@@ -153,7 +153,7 @@ class Assistant(QObject):
         self.status("model")
         self.models = self.client.catalog()
         try:
-            saved = json.loads(self.settings.read_text())
+            saved = json.loads(self.settings.read_text(encoding="utf-8"))
             if not isinstance(saved, dict):
                 saved = {}
         except (OSError, ValueError):
@@ -253,7 +253,7 @@ class Assistant(QObject):
                     tmp.write_text(
                         json.dumps(
                             {"model": self.client.model, "effort": self.client.effort}
-                        )
+                        ), encoding="utf-8"
                     )
                     tmp.replace(self.settings)
                 elif not chat:

@@ -56,13 +56,13 @@ def repetition(ids, starts, states):
 
 
 def read_parts(utterances, folder):
-    meta = json.loads((folder / "encoder.json").read_text())
+    meta = json.loads((folder / "encoder.json").read_text(encoding="utf-8"))
     if (
         digest(utterances) != meta["utterances"]
         or digest(folder / "states.npy") != meta["states"]
     ):
         raise ValueError("ASR or embeddings changed")
-    spec = json.loads(utterances.read_text())
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
     if spec["source_sha256"] != meta["source"] or spec["weights"] != meta["weights"]:
         raise ValueError("Source or encoder mismatch")
     return spec, meta
@@ -134,8 +134,8 @@ def prepare(utterances, folder):
 
 
 def load(folder):
-    meta = json.loads((folder / "features.json").read_text())
-    encoder = json.loads((folder / "encoder.json").read_text())
+    meta = json.loads((folder / "features.json").read_text(encoding="utf-8"))
+    encoder = json.loads((folder / "encoder.json").read_text(encoding="utf-8"))
     if (
         meta["version"] != 1
         or digest(folder / "encoder.json") != meta["encoder"]

@@ -227,7 +227,7 @@ def listen(args, parts, dest):
     from narracut.asr.utterances import levels
     from narracut.learning import adjudicate, cascade
 
-    spec = json.loads(parts.read_text())["parts"]
+    spec = json.loads(parts.read_text(encoding="utf-8"))["parts"]
     decisions = dest / "context" / "context.json"
     scores = dest / "proposals" / "scores.npz"
     with sf.SoundFile(args.source) as f:
@@ -236,19 +236,19 @@ def listen(args, parts, dest):
     rounds = []
     try:
         adj = adjudicate.Adjudicator(
-            args.source, spec, db, json.loads(decisions.read_text()), send, model, "low"
+            args.source, spec, db, json.loads(decisions.read_text(encoding="utf-8")), send, model, "low"
         )
         for n in (1, 2, 3):
             ask = dest / "cascade-listen" / f"ronda-{n}.json"
             ask.parent.mkdir(exist_ok=True)
             cascade.run(parts, decisions, scores, rounds, ask, listen=True)
-            items = [tuple(x) for x in json.loads(ask.read_text())]
+            items = [tuple(x) for x in json.loads(ask.read_text(encoding="utf-8"))]
             if not items:
                 break
             found = adj.run(items, workers=3)
             heard = dest / "cascade-listen" / f"escuchas-{n}.json"
             heard.write_text(
-                json.dumps({"meter": adj.meter, "results": list(found.values())}, ensure_ascii=False)
+                json.dumps({"meter": adj.meter, "results": list(found.values())}, ensure_ascii=False), encoding="utf-8"
             )
             rounds.append(heard)
     finally:

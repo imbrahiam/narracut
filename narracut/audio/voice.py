@@ -77,7 +77,7 @@ def level(src, out, target=-18, ceiling=-2):
         "frames": info.frames,
         "rate": info.samplerate,
     }
-    out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+    out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     print(report)
 
 

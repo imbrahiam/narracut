@@ -22,7 +22,7 @@ from narracut.studio import activity
 def infer(folder, model, utterances, out):
     spec, encoder = read_parts(utterances, folder)
     _, units, x = load(folder)
-    info = json.loads((model / "model.json").read_text())
+    info = json.loads((model / "model.json").read_text(encoding="utf-8"))
     if encoder["source"] in [info["source"], *info.get("feedback", {})]:
         raise ValueError("Training performance is not an independent test")
     if not same_encoder(info["encoder"], encoder):
@@ -70,7 +70,7 @@ def infer(folder, model, utterances, out):
         )
         hashes[name] = digest(path)
     np.savez(out / "scores.npz", **scores)
-    with (out / "review.csv").open("w", newline="") as stream:
+    with (out / "review.csv").open("w", newline="", encoding="utf-8") as stream:
         w = csv.writer(stream)
         w.writerow(
             [

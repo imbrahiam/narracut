@@ -37,7 +37,7 @@ def export(job, *, target=None, raw_file=None, master_file=None, markers=None):
     meta = job_metadata(job)
     audio = job / "voice.wav"
     raw = Path(meta["source"])
-    audit = json.loads((job / "audit.json").read_text())
+    audit = json.loads((job / "audit.json").read_text(encoding="utf-8"))
     if (
         digest(audio) != audit["master_sha256"]
         or digest(raw) != meta["source_sha256"]
@@ -68,7 +68,7 @@ def export(job, *, target=None, raw_file=None, master_file=None, markers=None):
     >
 """
 
-    with (job / "timeline.csv").open() as f:
+    with (job / "timeline.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
     pos = 0
     items = []
@@ -101,7 +101,7 @@ def export(job, *, target=None, raw_file=None, master_file=None, markers=None):
         points.append(
             f'  MARKER {i} {t} "{text}" 0 0 1 B {{00000000-0000-0000-0000-{i:012x}}} 0\n'
         )
-    (target / "correcciones.txt").write_text("".join(labels))
+    (target / "correcciones.txt").write_text("".join(labels), encoding="utf-8")
     (target / "voz.rpp").write_text(f"""<REAPER_PROJECT 0.1 "7.0" 0
   SAMPLERATE {rate} 1 0
 {"".join(points)}  <TRACK
@@ -113,7 +113,7 @@ def export(job, *, target=None, raw_file=None, master_file=None, markers=None):
     MUTESOLO 1 0 0
 {"".join(items)}  >
 >
-""")
+""", encoding="utf-8")
     return len(items)
 
 

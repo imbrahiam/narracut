@@ -184,8 +184,8 @@ def export(folder, parts, rate, job=None):
     writer.writerow(["start_s", "end_s", "start_frame", "end_frame", "word"])
     number = 0
     if job:
-        state = json.loads((job / "review.json").read_text())
-        config = json.loads((folder / "settings.json").read_text())
+        state = json.loads((job / "review.json").read_text(encoding="utf-8"))
+        config = json.loads((folder / "settings.json").read_text(encoding="utf-8"))
         if (
             state["sha256"] != config["source_sha256"]
             or state["rate"] != rate
@@ -229,7 +229,7 @@ def export(folder, parts, rate, job=None):
     ]:
         path = folder / filename
         temp = path.with_suffix(path.suffix + ".tmp")
-        temp.write_text(data)
+        temp.write_text(data, encoding="utf-8")
         temp.replace(path)
     save(folder / "warnings.json", warnings)
     if job:
@@ -281,7 +281,7 @@ def run(source, model, out, seconds=23, job=None):
         for i, (a, b) in enumerate(windows(f, seconds)):
             dest = folder / f"{i:05}.json"
             if dest.exists():
-                part = json.loads(dest.read_text())
+                part = json.loads(dest.read_text(encoding="utf-8"))
                 if (part["start"], part["end"]) != (a, b):
                     raise ValueError("Wrong cached window")
             else:

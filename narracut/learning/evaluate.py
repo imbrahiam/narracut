@@ -78,11 +78,11 @@ def matched_queue(units, prior, total, scores):
 
 
 def benchmark(folder, utterances, predictions, reference, report):
-    frozen = json.loads((predictions / "frozen.json").read_text())
+    frozen = json.loads((predictions / "frozen.json").read_text(encoding="utf-8"))
     if ("boundaries" in frozen or "interior" in frozen) and "verifier" not in frozen:
         raise ValueError("Missing previous verifier")
     spec, meta = read_parts(utterances, folder)
-    ref = json.loads((reference / "conform.json").read_text())
+    ref = json.loads((reference / "conform.json").read_text(encoding="utf-8"))
     source = Path(ref["source"])
     if not (
         meta["source"] == ref["sha256"] == frozen["source"] == digest(source)
@@ -91,13 +91,13 @@ def benchmark(folder, utterances, predictions, reference, report):
         and digest(Path(ref["reference"])) == ref["reference_sha256"]
         and digest(folder / "features.json") == frozen["features"]
         and digest(folder / "encoder.json")
-        == json.loads((folder / "features.json").read_text())["encoder"]
+        == json.loads((folder / "features.json").read_text(encoding="utf-8"))["encoder"]
         and digest(folder / "features.npz")
-        == json.loads((folder / "features.json").read_text())["data"]
+        == json.loads((folder / "features.json").read_text(encoding="utf-8"))["data"]
         and digest(predictions / "scores.npz") == frozen["scores"]
     ):
         raise ValueError("Contamination or mismatched evaluation files")
-    with (reference / "timeline.csv").open() as stream:
+    with (reference / "timeline.csv").open(encoding="utf-8") as stream:
         rows = [
             (int(r["source_in_frame"]), int(r["source_out_frame"]))
             for r in csv.DictReader(stream)
@@ -119,7 +119,7 @@ def benchmark(folder, utterances, predictions, reference, report):
         path = predictions / (name + ".json")
         if path.resolve().parent != predictions.resolve() or digest(path) != sha:
             raise ValueError("Decisions changed after freeze")
-        item = json.loads(path.read_text())
+        item = json.loads(path.read_text(encoding="utf-8"))
         if (
             item["mode"] != "explicit"
             or item["utterances_sha256"] != meta["utterances"]
@@ -158,7 +158,7 @@ def benchmark(folder, utterances, predictions, reference, report):
         path = predictions / "review.csv"
         if digest(path) != frozen["review"]:
             raise ValueError("Changed verifier queue")
-        with path.open() as stream:
+        with path.open(encoding="utf-8") as stream:
             queue_rows = list(csv.DictReader(stream))
             indices = [int(row["unit"]) for row in queue_rows]
         result["first_review"] = review
@@ -167,7 +167,7 @@ def benchmark(folder, utterances, predictions, reference, report):
         path = predictions / "interior.csv"
         if digest(path) != frozen["interior"]:
             raise ValueError("Changed interior queue")
-        with path.open() as stream:
+        with path.open(encoding="utf-8") as stream:
             marked = [int(row["unit"]) for row in csv.DictReader(stream)]
         if not set(marked).issubset(indices) or len(marked) != len(set(marked)):
             raise ValueError("Invalid interior queue")

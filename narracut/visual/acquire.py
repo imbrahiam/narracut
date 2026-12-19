@@ -108,7 +108,7 @@ def prepare(url, start, count, out, no_ocr=False):
         folder.mkdir(parents=True, exist_ok=True)
         meta = folder / "index.json"
         urls = None
-        total = json.loads(meta.read_text())["total"] if meta.exists() else 0
+        total = json.loads(meta.read_text(encoding="utf-8"))["total"] if meta.exists() else 0
         if not total:
             urls = resolve(url)
             total = len(urls)
@@ -143,12 +143,12 @@ def prepare(url, start, count, out, no_ocr=False):
     }
     if (
         (out / "window.json").exists()
-        and json.loads((out / "window.json").read_text()) == key
+        and json.loads((out / "window.json").read_text(encoding="utf-8")) == key
         and (out / "review.jpg").exists()
         and (out / "scenes.json").exists()
         and all(
             (out / s["file"]).exists()
-            for s in json.loads((out / "scenes.json").read_text())["scenes"]
+            for s in json.loads((out / "scenes.json").read_text(encoding="utf-8"))["scenes"]
         )
     ):
         print("Cached", out / "review.jpg")

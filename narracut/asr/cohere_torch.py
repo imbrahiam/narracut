@@ -56,7 +56,7 @@ def load_network(path, dtype, device):
     from transformers import CohereAsrV2Config, CohereAsrV2ForConditionalGeneration
     from transformers.initialization import no_init_weights
 
-    raw = json.loads((path / "config.json").read_text())
+    raw = json.loads((path / "config.json").read_text(encoding="utf-8"))
     quant = raw.pop("quantization", None)
     quant = raw.pop("quantization_config", None) or quant
     raw.pop("architectures", None)
@@ -129,7 +129,7 @@ class Cohere:
         self.net = load_network(path, self.dtype, self.device)
         self.config = self.net.config
         self.frontend = CohereAsrFeatureExtractor.from_pretrained(path)
-        processor = json.loads((path / "processor_config.json").read_text())
+        processor = json.loads((path / "processor_config.json").read_text(encoding="utf-8"))
         self.timing = {
             "window": processor["word_boundary_window_frames"],
             "penalty": processor["word_boundary_penalty"],

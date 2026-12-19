@@ -98,7 +98,7 @@ def generate(source, utterances, proposals, context, encoder, out):
     events = []
     net = None
     weights = digest(encoder / "model.safetensors")
-    with sf.SoundFile(source) as f, (proposals / "review.csv").open() as stream:
+    with sf.SoundFile(source) as f, (proposals / "review.csv").open(encoding="utf-8") as stream:
         db = levels(f)
         for row in csv.DictReader(stream):
             if row["reason"] != "active_gap":

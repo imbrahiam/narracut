@@ -150,7 +150,7 @@ def literal_words(path):
 def run(project, utterances, dry_run=False, literal=None):
     root = Path(project)
     p = Project(root)
-    parts = json.loads(Path(utterances).read_text())["parts"]
+    parts = json.loads(Path(utterances).read_text(encoding="utf-8"))["parts"]
     sources = [sorted((int(w[0]), int(w[1]), w[2]) for part in parts for w in part["words"])]
     if literal:
         sources.append(literal_words(literal))
@@ -197,7 +197,7 @@ def run(project, utterances, dry_run=False, literal=None):
         if results[j]:
             target = triage.file(q, i)
             target.parent.mkdir(parents=True, exist_ok=True)
-            target.write_text(json.dumps({**results[j], "index": i, "window": list(triage.bounds(q, i))}))
+            target.write_text(json.dumps({**results[j], "index": i, "window": list(triage.bounds(q, i))}), encoding="utf-8")
     return summary, planned
 
 

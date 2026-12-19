@@ -145,7 +145,7 @@ def build(files, out, skip_ocr=False, minimum=64):
         "scenes": scenes,
     }
     (out / "scenes.json").write_text(
-        json.dumps(report, ensure_ascii=False, indent=2) + "\n"
+        json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
     print(out, len(scenes), "candidates,", len(lines), "text lines")
 

@@ -29,7 +29,7 @@ from narracut.studio import activity
 
 
 def read(path):
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def inputs(folder, second):
@@ -352,7 +352,7 @@ def predict(folder, second, utterances, first, model, out):
             parts, units, primary, rules, draft_choices, consensus
         )
     }
-    with (out / "review.csv").open("x", newline="") as stream:
+    with (out / "review.csv").open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(
             [

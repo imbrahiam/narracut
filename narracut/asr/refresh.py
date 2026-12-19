@@ -32,7 +32,7 @@ def shifted(part, delta):
 
 
 def run(parent, job, transcript, model, out):
-    old = json.loads(transcript.read_text())
+    old = json.loads(transcript.read_text(encoding="utf-8"))
     settings = old["settings"]
     source = job / "voice.wav"
     if (

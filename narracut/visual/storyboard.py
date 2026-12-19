@@ -107,7 +107,7 @@ def build(video, voice, folder):
         duration=tc(frames),
         name="Voz",
     )
-    with (folder / "shots.csv").open("w") as f:
+    with (folder / "shots.csv").open("w", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(
             [
@@ -172,7 +172,7 @@ def build(video, voice, folder):
     ET.indent(root)
     (folder / "base.fcpxml").write_text(
         '<?xml version="1.0" encoding="UTF-8"?>\n<!DOCTYPE fcpxml>\n'
-        + ET.tostring(root, encoding="unicode")
+        + ET.tostring(root, encoding="unicode"), encoding="utf-8"
     )
     print(len(edges) - 1, "shots")
 

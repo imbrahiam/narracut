@@ -352,9 +352,9 @@ def main():
     a = p.parse_args()
     if a.out.exists():
         raise FileExistsError(a.out)
-    parts = json.loads(a.utterances.read_text())["parts"]
-    decisions = json.loads(a.decisions.read_text())
-    candidates = [tuple(map(int, c)) for c in json.loads(a.candidates.read_text())]
+    parts = json.loads(a.utterances.read_text(encoding="utf-8"))["parts"]
+    decisions = json.loads(a.decisions.read_text(encoding="utf-8"))
+    candidates = [tuple(map(int, c)) for c in json.loads(a.candidates.read_text(encoding="utf-8"))]
     with sf.SoundFile(a.source) as f:
         db = levels(f)
     if a.dry_run:
@@ -380,7 +380,7 @@ def main():
             {"meter": adj.meter, "results": [results[c] for c in candidates if c in results]},
             ensure_ascii=False,
             indent=1,
-        )
+        ), encoding="utf-8"
     )
     print(json.dumps(adj.meter))
 

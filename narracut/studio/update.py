@@ -27,7 +27,7 @@ VERSION_FILE = Path(__file__).parent / "VERSION"  # written into packaged builds
 
 def current():
     try:
-        return VERSION_FILE.read_text().strip()
+        return VERSION_FILE.read_text(encoding="utf-8").strip()
     except OSError:
         try:
             return metadata.version("narracut")
@@ -43,13 +43,13 @@ def newer(a, b):
 
 def remember(url, token):
     CHANNEL.parent.mkdir(parents=True, exist_ok=True)
-    CHANNEL.write_text(json.dumps({"url": url, "token": token}))
+    CHANNEL.write_text(json.dumps({"url": url, "token": token}), encoding="utf-8")
 
 
 def channel():
     """Where updates come from: the saved channel, else any synced project's relay."""
     try:
-        data = json.loads(CHANNEL.read_text())
+        data = json.loads(CHANNEL.read_text(encoding="utf-8"))
         if data.get("url") and data.get("token"):
             return data
     except (OSError, ValueError):
@@ -167,7 +167,7 @@ def apply(path):
         )
     else:
         script = scripts / "update.sh"
-        script.write_text(MAC)
+        script.write_text(MAC, encoding="utf-8")
         bundle = Path(sys.executable).resolve().parents[2]  # Sona.app/Contents/MacOS/Sona
         subprocess.Popen(["/bin/sh", str(script), str(os.getpid()), str(path), str(bundle)],
                          start_new_session=True, close_fds=True)

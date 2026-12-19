@@ -138,9 +138,9 @@ def run(features, utterances, plan, reference, out):
         raise FileExistsError(out)
     with np.load(features) as z:
         units = z["units"]
-    parts = json.loads(utterances.read_text())["parts"]
-    spans = union(json.loads(plan.read_text())["spans"])
-    with (reference / "timeline.csv").open() as f:
+    parts = json.loads(utterances.read_text(encoding="utf-8"))["parts"]
+    spans = union(json.loads(plan.read_text(encoding="utf-8"))["spans"])
+    with (reference / "timeline.csv").open(encoding="utf-8") as f:
         ref = union(
             (int(r["source_in_frame"]), int(r["source_out_frame"])) for r in csv.DictReader(f)
         )

@@ -232,7 +232,7 @@ def generate(source, utterances, literal, proposals, out):
                 alternate[n] += norm(word["text"])
     with sf.SoundFile(source) as f:
         db = levels(f)
-    with (proposals / "review.csv").open() as f:
+    with (proposals / "review.csv").open(encoding="utf-8") as f:
         refined, events = refine(parts, alternate, choices, csv.DictReader(f), db)
     validate_choices(parts, refined, spec["frames"])
     spans = assemble(

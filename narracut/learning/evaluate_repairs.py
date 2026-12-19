@@ -135,7 +135,7 @@ def benchmark(
             or check["reference"] != comparison["reference"]
         ):
             raise ValueError("Changed reference")
-    with (reference / "timeline.csv").open() as f:
+    with (reference / "timeline.csv").open(encoding="utf-8") as f:
         rows = union(
             (int(r["source_in_frame"]), int(r["source_out_frame"]))
             for r in csv.DictReader(f)
@@ -170,7 +170,7 @@ def benchmark(
             "whole": counts(labels(units, actual, whole=True), whole),
             "seconds": sum(b - a for a, b in spans) / 48000,
         }
-    with (proposals / "review.csv").open() as f:
+    with (proposals / "review.csv").open(encoding="utf-8") as f:
         reasons = Counter(row["reason"] for row in csv.DictReader(f))
     change = (central["repairs"] == 1) & (central["baseline"] != 1)
     result = {

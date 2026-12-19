@@ -399,7 +399,7 @@ def predict(
     proposals, blend = policies(
         units, parts, previous, p, meta["strict"], blend_threshold
     )
-    with (verified / "review.csv").open(newline="") as file:
+    with (verified / "review.csv").open(newline="", encoding="utf-8") as file:
         reader = csv.DictReader(file)
         columns = [*reader.fieldnames, *proposals, "boundary_peak", "new_alert"]
         old_rows = {int(r["unit"]): r for r in reader}
@@ -429,7 +429,7 @@ def predict(
                 (signal[a : b - 1] >= 0.5) & (signal[a + 1 : b] < 0.1)
             ):
                 interior.add(i)
-    with (out / "interior.csv").open("x", newline="") as file:
+    with (out / "interior.csv").open("x", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=columns)
         writer.writeheader()
         writer.writerows(
@@ -439,7 +439,7 @@ def predict(
             or row["internal_repeats"] != "[]"
             or row["alignment_alerts"] != "[]"
         )
-    with (out / "review.csv").open("x", newline="") as file:
+    with (out / "review.csv").open("x", newline="", encoding="utf-8") as file:
         writer = csv.DictWriter(file, fieldnames=columns)
         writer.writeheader()
         writer.writerows(rows)

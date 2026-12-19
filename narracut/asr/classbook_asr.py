@@ -84,7 +84,7 @@ def encode(f, a, b):
 
 
 def run(job, indices):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     source = Path(state["source"])
     if digest(source) != state["sha256"]:
         raise ValueError("Source changed")

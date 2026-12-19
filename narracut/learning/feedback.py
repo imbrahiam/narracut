@@ -13,10 +13,10 @@ from narracut.review.listen import save
 
 
 def verify(folder, utterances, predictions):
-    freeze = json.loads((predictions / "frozen.json").read_text())
-    spec = json.loads(utterances.read_text())
-    meta = json.loads((folder / "encoder.json").read_text())
-    features = json.loads((folder / "features.json").read_text())
+    freeze = json.loads((predictions / "frozen.json").read_text(encoding="utf-8"))
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
+    meta = json.loads((folder / "encoder.json").read_text(encoding="utf-8"))
+    features = json.loads((folder / "features.json").read_text(encoding="utf-8"))
     if not (
         spec["source_sha256"] == freeze["source"] == meta["source"]
         and digest(utterances) == meta["utterances"]
@@ -62,7 +62,7 @@ def queue(folder, utterances, predictions, output):
                 ],
             )
         )
-    with output.open("x", newline="") as stream:
+    with output.open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(
             [
@@ -133,7 +133,7 @@ def collect(folder, utterances, predictions, sheet, output):
 
 
 def supervised(path, meta, units):
-    feedback = json.loads(path.read_text())
+    feedback = json.loads(path.read_text(encoding="utf-8"))
     if (meta["source"], meta["utterances"]) != (
         feedback["source"],
         feedback["utterances_sha256"],

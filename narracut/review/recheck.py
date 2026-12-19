@@ -13,7 +13,7 @@ from narracut.review.listen import QA, RAW, RequestBudget, review, save
 
 def check(report, workers, max_requests=None):
     budget = RequestBudget(max_requests)
-    data = json.loads(report.read_text())
+    data = json.loads(report.read_text(encoding="utf-8"))
     src = Path(data["source"])
     if digest(src) != data["sha256"]:
         raise ValueError("Source changed")

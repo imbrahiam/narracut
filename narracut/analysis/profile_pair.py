@@ -62,4 +62,4 @@ if __name__ == "__main__":
         report[name], bands = analyze(path)
         np.save(f"work/{name}.npy", bands)
         print(name, report[name], flush=True)
-    Path("reports/profile.json").write_text(json.dumps(report, indent=2) + "\n")
+    Path("reports/profile.json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")

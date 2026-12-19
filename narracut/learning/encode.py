@@ -22,7 +22,7 @@ def tokens(parts):
 
 @activity.track("encode")
 def extract(source, utterances, model, out, *, second_pass=False):
-    spec = json.loads(utterances.read_text())
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
     sha = digest(source)
     activity.identify(source, sha)
     weights = digest(model / "model.safetensors")

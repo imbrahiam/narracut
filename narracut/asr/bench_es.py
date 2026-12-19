@@ -61,14 +61,14 @@ def whisper(model, audio):
             check=True,
             capture_output=True,
         )
-        return " ".join(Path(str(src) + ".txt").read_text().split())
+        return " ".join(Path(str(src) + ".txt").read_text(encoding="utf-8").split())
 
 
 def bench(source, model, out, mode):
     corpus = json.loads(
         (
             Path(__file__).resolve().parents[2] / "data/annotations/asr-es.json"
-        ).read_text()
+        ).read_text(encoding="utf-8")
     )
     if digest(source) != corpus["sha256"]:
         raise ValueError("Wrong recording")
@@ -115,7 +115,7 @@ def bench(source, model, out, mode):
     print(summary)
     out.parent.mkdir(exist_ok=True, parents=True)
     out.write_text(
-        json.dumps({**summary, "results": results}, ensure_ascii=False, indent=2) + "\n"
+        json.dumps({**summary, "results": results}, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
     )
 
 

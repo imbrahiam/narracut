@@ -14,7 +14,7 @@ from narracut.review.preflight import words
 
 
 def load_report(path, source, mode):
-    data = json.loads(path.read_text())
+    data = json.loads(path.read_text(encoding="utf-8"))
     info = sf.info(source)
     if (
         data["sha256"] != digest(source)
@@ -125,13 +125,13 @@ def propose(report, cues):
 
 
 def draft(job, report, out):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     source = Path(state["source"])
     data = load_report(report, source, "raw")
     if data["sha256"] != state["sha256"]:
         raise ValueError("Source changed")
     data["source"] = str(source.resolve())
-    cues = json.loads((job / "cues.json").read_text())
+    cues = json.loads((job / "cues.json").read_text(encoding="utf-8"))
     cuts = propose(data, cues)
     spans = []
     pos = 0
