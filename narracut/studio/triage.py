@@ -228,7 +228,13 @@ def verdict(data):
     }
 
 
-HEARD = ".escuchas"  # colaboracion/<author>.escuchas: every verdict this author got
+HEARD = ".escuchas"  # colaboracion/<author>.<device>.escuchas: every verdict this machine got
+
+
+def heard_path(log):
+    """Per device, like the listening line: the same person on two machines must not
+    write one file from both, or the copies would diverge."""
+    return log.folder / f"{collab.slug(log.author)}.{collab.slug(collab.device_name())}{HEARD}"
 
 
 def share(p, path, data):
@@ -238,7 +244,7 @@ def share(p, path, data):
     if log is None:
         return
     line = json.dumps({"key": p.key, "file": path.name, "data": data}, ensure_ascii=False)
-    with (log.folder / f"{collab.slug(log.author)}{HEARD}").open("a", encoding="utf8") as f:
+    with heard_path(log).open("a", encoding="utf8") as f:
         f.write(line + "\n")
 
 
@@ -248,7 +254,7 @@ def publish_all(p):
     folder = ROOT / p.key
     if log is None or not folder.is_dir():
         return 0
-    own = log.folder / f"{collab.slug(log.author)}{HEARD}"
+    own = heard_path(log)
     known = set()
     for path in log.folder.glob(f"*{HEARD}"):
         for line in path.read_text(encoding="utf8").splitlines():

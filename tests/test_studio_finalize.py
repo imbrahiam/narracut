@@ -168,7 +168,8 @@ class FinalizeTests(unittest.TestCase):
         with patch.object(triage.astra, "request", return_value=KEEP), \
                 patch.object(finalize.astra, "ask", return_value={"problemas": []}):
             finalize.run(self.root, workers=1, log=lambda m: None)
-        heard = (self.root / "colaboracion" / "Astra.escuchas").read_text().splitlines()
+        (shared,) = (self.root / "colaboracion").glob("Astra.*.escuchas")  # per device
+        heard = shared.read_text().splitlines()
         self.assertEqual(len(heard), 1)
         # A second machine: its own empty cache, the same shared folder.
         other = self.root.parent / "otro-equipo"
