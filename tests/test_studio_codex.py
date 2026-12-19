@@ -50,6 +50,16 @@ class CodexTests(unittest.TestCase):
         browser.assert_called_once_with("https://auth.openai.com/")
         self.assertEqual(self.client.account, "chatgpt")
 
+    def test_a_revoked_session_asks_to_sign_in_instead_of_failing(self):
+        # Codex answers account/read with an error when its refresh token was revoked.
+        revoked = {"id": 2, "error": {"code": -32603, "message": "Your access token could not be "
+                   "refreshed because your refresh token was revoked. Please log out and sign in again."}}
+        self.client.call = Mock(side_effect=[revoked, {"id": 3, "result": {}}])
+        self.assertIsNone(self.client.read_account())
+        self.assertEqual(self.client.call.call_args_list[1].args[0], "account/logout")
+        self.client.call = Mock(return_value={"id": 4, "result": {"account": {"type": "chatgpt"}}})
+        self.assertEqual(self.client.read_account(), "chatgpt")
+
     def test_model_pagination(self):
         self.client.rpc.side_effect = [
             {"data": [], "nextCursor": "2"},

@@ -100,9 +100,7 @@ class Assistant(QObject):
             and self.client.process.poll() is None
         ):
             self.status("account")
-            self.client.account = (
-                self.client.rpc("account/read", {}).get("account") or {}
-            ).get("type")
+            self.client.account = self.client.read_account()
         elif action != "login":
             if self.client:
                 self.client.close()

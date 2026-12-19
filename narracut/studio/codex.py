@@ -169,9 +169,7 @@ class Client:
                 },
             )
             self.write({"method": "initialized"})
-            self.account = (self.rpc("account/read", {}).get("account") or {}).get(
-                "type"
-            )
+            self.account = self.read_account()
         except (OSError, ValueError, RuntimeError, KeyError):
             self.close()
             raise
@@ -238,21 +236,41 @@ class Client:
             ]:
                 q.put(None)
 
-    def rpc(self, method, params):
+    def call(self, method, params):
+        """The whole reply, error included; fails only if Codex itself stopped answering."""
         with self.lock:
             self.counter += 1
             key = self.counter
             self.pending[key] = q = Queue()
         try:
             self.write({"id": key, "method": method, "params": params})
-            result = q.get(timeout=25)
-            if not result or "error" in result:
+            reply = q.get(timeout=25)
+            if not reply:
                 raise RuntimeError(ERROR)
-            return result["result"]
+            return reply
         except Empty as exc:
             raise RuntimeError(ERROR) from exc
         finally:
             self.pending.pop(key, None)
+
+    def rpc(self, method, params):
+        reply = self.call(method, params)
+        if "error" in reply:
+            raise RuntimeError(ERROR)
+        return reply["result"]
+
+    def read_account(self):
+        """The signed-in account type, or None when ChatGPT needs a new sign-in. A
+        revoked or expired session is an error reply from a working Codex: it means
+        "sign in again", never "Codex does not start"."""
+        reply = self.call("account/read", {})
+        if "error" in reply:
+            try:
+                self.call("account/logout", {})  # drop the dead tokens before a new login
+            except RuntimeError:
+                pass
+            return None
+        return ((reply.get("result") or {}).get("account") or {}).get("type")
 
     def authenticate(self, browser, stop):
         info = self.rpc(
