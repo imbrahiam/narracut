@@ -277,7 +277,9 @@ class Bridge(QObject):
 
     def check_update(self):
         """Once per launch, in the background: fetch a newer Sona if the relay has one."""
+        self.send("updateStatus", {"status": "checking", "version": update.current()})
         if not getattr(sys, "frozen", False):
+            self.send("updateStatus", {"status": "dev", "version": update.current()})
             return
 
         def run():
@@ -285,7 +287,10 @@ class Bridge(QObject):
                 entry = update.check()
                 if entry:
                     self.updated.emit(entry["version"], str(update.download(entry)))
+                else:
+                    self.send("updateStatus", {"status": "upToDate", "version": update.current()})
             except (OSError, ValueError, KeyError, urllib.error.URLError):
+                self.send("updateStatus", {"status": "error", "version": update.current()})
                 pass  # offline or no channel: try again next launch
 
         threading.Thread(target=run, daemon=True).start()
@@ -293,6 +298,7 @@ class Bridge(QObject):
     def offer_update(self, version, path):
         self.update_ready = (version, Path(path))
         self.send("updateReady", version)
+        self.send("updateStatus", {"status": "ready", "version": update.current(), "next": version})
 
     def sync_root(self):
         root = Path(self.p.origin) if self.p is not None else None
@@ -1408,6 +1414,11 @@ class Bridge(QObject):
             if name == "profile":
                 author = p.collab.author if p is not None and p.collab is not None else collab.author_name()
                 return json.dumps({"name": author})
+            if name == "version":
+                return json.dumps({"version": update.current(), "packaged": bool(getattr(sys, "frozen", False))})
+            if name == "checkUpdate":
+                self.check_update()
+                return "null"
             if name == "home":
                 self.leave()
                 self.p = self.index = None

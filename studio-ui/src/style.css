@@ -2419,6 +2419,24 @@ button[data-slot="button"][data-variant="ghost"] {
 .syncState.busy svg {
   color: var(--review);
 }
+.appVersion {
+  gap: 6px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-pill);
+  color: var(--muted);
+  white-space: nowrap;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+.appVersion svg {
+  width: 14px;
+  height: 14px;
+}
+.appVersion.updateAvailable {
+  color: var(--primary);
+  border-color: color-mix(in srgb, var(--primary) 45%, var(--line));
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
+}
 .updateReady {
   position: fixed;
   right: 18px;

@@ -346,6 +346,8 @@ function App({ bridge }) {
     [listener, setListener] = useState("astra"),
     [syncInfo, setSyncInfo] = useState(null),
     [updateReady, setUpdateReady] = useState(""),
+    [appVersion, setAppVersion] = useState(""),
+    [updateStatus, setUpdateStatus] = useState("idle"),
     [progress, report] = useState(0),
     [loading, busy] = useState(true);
   const last = useRef(),
@@ -605,6 +607,7 @@ function App({ bridge }) {
       if (name === "presence") setPeers(x || []);
       if (name === "sync") setSyncInfo(x);
       if (name === "updateReady") setUpdateReady(x);
+      if (name === "updateStatus") setUpdateStatus(x?.status || "idle");
       if (name === "pipeline") setPipeline(x);
       if (name === "assistant" && x[0] === "selectionError") toast(x[1]);
       if (name === "opening") {
@@ -650,6 +653,10 @@ function App({ bridge }) {
       if (name === "playing") playingNow(x);
       if (name === "position") {
         if (!audioRange.current) return;
+        // WebChannel can deliver the last buffered position after pause. Never
+        // let that stale event move the cursor backwards, except for an
+        // intentional loop jump.
+        if (audioRange.current.how !== "loop" && x < audioRange.current.at) return;
         audioRange.current.at = x;
         const {
           view: [l, r],
@@ -670,6 +677,7 @@ function App({ bridge }) {
       if (name === "error" || name === "notice") toast(x);
     };
     window.addEventListener("studio", event);
+    cmd("version").then((v) => v?.version && setAppVersion(v.version));
     cmd("state").then(initialize);
     return () => window.removeEventListener("studio", event);
   }, []);
@@ -890,9 +898,11 @@ function App({ bridge }) {
     if (playing) {
       const at = await cmd("pause");
       if (at != null) {
+        const exact = Math.max(at, audioRange.current?.at ?? at);
         playhead.set(null);
-        pauseAt.current = [at, pauseAt.current?.[1] ?? p.frames];
-        seek(at);
+        if (audioRange.current) audioRange.current.at = exact;
+        pauseAt.current = [exact, pauseAt.current?.[1] ?? p.frames];
+        seek(exact);
       }
       return;
     }
@@ -905,7 +915,7 @@ function App({ bridge }) {
       const last = audioRange.current;
       start(
         target,
-        pauseAt.current[0],
+        Math.max(pauseAt.current[0], last?.at ?? pauseAt.current[0]),
         last?.b ?? pauseAt.current[1],
         last?.how ?? behavior,
         last?.origin,
@@ -1169,6 +1179,26 @@ function App({ bridge }) {
                 </span>
               )}
               <div className="push" />
+              <Button
+                variant="ghost"
+                size="sm"
+                className={"appVersion" + (updateReady ? " updateAvailable" : "")}
+                title={
+                  updateReady
+                    ? `Sona ${updateReady} está lista · Reiniciar para instalar`
+                    : updateStatus === "checking"
+                      ? "Comprobando actualizaciones…"
+                      : `Sona ${appVersion || ""} · Buscar actualizaciones`
+                }
+                onClick={() => (updateReady ? cmd("applyUpdate") : cmd("checkUpdate"))}
+              >
+                <RefreshCw className={updateStatus === "checking" ? "spin" : ""} />
+                <span>
+                  {updateReady
+                    ? `Actualizar · ${updateReady}`
+                    : `Sona ${appVersion || ""}${updateStatus === "upToDate" ? " · al día" : ""}`}
+                </span>
+              </Button>
               <Pipeline
                 key={p.key}
                 rows={pipeline}
