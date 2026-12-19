@@ -144,6 +144,11 @@ export const Timeline = React.memo(function Timeline({
     x = (t) => ((t - l) / n) * 100;
   const [start, end] = review ? reviewWindow(review, p) : [0, 0];
   const buffer = useEnvelope(cmd, p, l, r, overview);
+  // While a zoom's peaks are on their way, draw with the finest ones already here
+  // instead of the coarse whole-file overview.
+  const recent = useRef([]);
+  if (buffer && recent.current[recent.current.length - 1] !== buffer)
+    recent.current = [...recent.current.filter((b) => b !== buffer && b.key === p.key), buffer].slice(-4);
   const visibleParts = React.useMemo(
     () => p.parts.filter(([a, b]) => a < r && b > l),
     [p.parts, l, r],
@@ -238,9 +243,10 @@ export const Timeline = React.memo(function Timeline({
       if (desired <= left) return;
       const k = desired - vl;
       if (Math.abs(k - shiftRef.current) * Math.max(width, 1) < n * 0.5) return; // < half a pixel
+      // Only the timeline repaints while it plays; the app gets the view when it stops
+      // or when you touch the timeline, so the whole window never re-renders mid-play.
       shiftRef.current = k;
-      if (Math.abs(k) > n * 0.6) commit();
-      else setShift(k);
+      setShift(k);
     });
   }, []);
   useEffect(() => {
@@ -327,12 +333,19 @@ export const Timeline = React.memo(function Timeline({
         );
       }
     }
-    if (buffer && buffer.start < r && buffer.end > l) {
-      const { values, start, end } = buffer;
-      draw(overview, 0, p.frames, l, Math.min(r, start));
-      draw(overview, 0, p.frames, Math.max(l, end), r);
-      draw(values, start, end, Math.max(start, l), Math.min(end, r));
-    } else draw(overview, 0, p.frames, l, r);
+    // Coarse to fine: each layer covers what the coarser ones drew for its range.
+    const layers = recent.current
+      .filter((b) => b.start < r && b.end > l)
+      .sort((a, b) => (b.end - b.start) / b.values.length - (a.end - a.start) / a.values.length);
+    const paint = (values, start, end) => {
+      const from = Math.max(start, l),
+        to = Math.min(end, r);
+      if (to <= from) return;
+      ctx.clearRect(((from - l) * w) / n, 0, ((to - from) * w) / n, h);
+      draw(values, start, end, from, to);
+    };
+    paint(overview, 0, p.frames);
+    for (const b of layers) paint(b.values, b.start, b.end);
     ctx.globalCompositeOperation = "source-atop";
     ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--cut").trim();
     for (const [a, b, k] of parts)

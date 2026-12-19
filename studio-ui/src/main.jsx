@@ -340,7 +340,7 @@ function App({ bridge }) {
     [precise, detail] = useState(false),
     [format, formatAs] = useState("mp3"),
     [part, selectionOnly] = useState(false),
-    [showMontage, setShowMontage] = useState(() => localStorage.getItem("sona.montageTrack") !== "0"),
+    [showMontage, setShowMontage] = useState(() => localStorage.getItem("sona.montageTrack") === "1"),
     [overview, index] = useState([]),
     [peers, setPeers] = useState([]),
     [listener, setListener] = useState("astra"),
@@ -422,10 +422,12 @@ function App({ bridge }) {
     setView([a, a + width]);
   }
   function zoom(factor) {
+    const size = clamp(Math.round(n * factor), 64, p.frames);
+    // While playing, the timeline scrolls on its own: zoom around the line itself.
+    if (playhead.running()) return fit(playhead.read(), size);
     const center = (sel[0] + sel[1]) / 2;
     const k =
       center >= view[0] && center < view[1] ? (center - view[0]) / n : 0.5;
-    const size = clamp(Math.round(n * factor), 64, p.frames);
     fit(view[0] + k * (n - size) + size / 2, size);
   }
   function full() {
@@ -527,25 +529,32 @@ function App({ bridge }) {
     pauseAt.current = [t, stop];
     seek(t);
   }
-  // Q: back to the start of the montage fragment that ends at the last cut the cursor
-  // passed, to hear that phrase and its splice again. Pressed again within 2.5 s, the
-  // fragment before the previous cut.
-  const lastBack = useRef(null);
-  function backToCut() {
+  // Q / E: to the start of the montage fragment around the previous / next cut: Q the
+  // one that ends at the last cut the cursor passed, E the one that starts after the next
+  // cut. Pressed again within 2.5 s, one cut further. Each jump moves at least 0.3 s, so
+  // slivers between breath trims never make it stall.
+  const lastJump = useRef(null);
+  function jumpCut(dir) {
     const now = playhead.read() ?? audioRange.current?.at ?? pos ?? sel[0];
-    const again = lastBack.current && performance.now() - lastBack.current.at < 2500;
-    const before = again ? lastBack.current.cut : now - Math.round(p.rate * 0.05);
-    let cut = null;
-    for (let k = cuts.length - 1; k >= 0; k--)
-      if (cuts[k][1] <= before && cuts[k][0] > 0) {
-        cut = cuts[k];
-        break;
+    const again =
+      lastJump.current?.dir === dir && performance.now() - lastJump.current.at < 2500;
+    const from = again ? lastJump.current.t : now;
+    const step = Math.round(p.rate * 0.3);
+    let t = null;
+    if (dir < 0) {
+      for (let k = cuts.length - 1; k >= 0 && t == null; k--) {
+        const [a, b] = cuts[k];
+        if (a <= 0 || b > from) continue;
+        const span = p.spans.find(([, end]) => end === a);
+        const start = span ? span[0] : 0;
+        if (start <= from - step) t = start;
       }
-    if (!cut) return toast("No hay un corte antes del cursor");
-    lastBack.current = { cut: cut[0], at: performance.now() };
-    // The kept span that closes at this cut.
-    const span = p.spans.find(([, b]) => b === cut[0]);
-    const t = span ? span[0] : 0;
+    } else {
+      const cut = cuts.find(([a, b]) => b < p.frames && b >= from + step && a >= from - p.rate * 0.05);
+      if (cut) t = cut[1];
+    }
+    if (t == null) return toast(dir < 0 ? "No hay un corte antes del cursor" : "No hay un corte después del cursor");
+    lastJump.current = { t, dir, at: performance.now() };
     if (t < view[0] || t >= view[1]) fit(t + n * 0.3, n);
     setSel([t, t]);
     if (playing) {
@@ -691,7 +700,7 @@ function App({ bridge }) {
           view: [l, r],
           dialog,
         } = live.current;
-        if (dialog || x < l || x >= r) seek(x);
+        if (dialog) seek(x); // the export dialog shows the time; the timeline uses the clock
         if (!dialog) {
           const { target, speed, p: data } = live.current;
           // The reported block is still queued in the device (8192 frames ahead).
@@ -1081,7 +1090,8 @@ function App({ bridge }) {
       if (k === "x") edit("cut");
       if (k === "r") edit("restore");
       if (k === "m") markReviewed();
-      if (k === "q") backToCut();
+      if (k === "q") jumpCut(-1);
+      if (k === "e") jumpCut(1);
       if (k === "a") compare("raw");
       if (k === "b") compare("edit");
       if (k === "v") toggleAb();
@@ -2009,7 +2019,7 @@ function App({ bridge }) {
                 <br />A / B · Crudo / montaje en el mismo punto
                 <br />V · Al abrir una revisión, crudo y después montaje
                 <br />X / R · Cortar / recuperar
-                <br />Q · Volver al fragmento antes del último corte (otra vez: el anterior)
+                <br />Q / E · Al fragmento antes del último corte / después del siguiente (otra vez: uno más)
                 <br />M · Marcar el corte naranja como escuchado
                 <br />F / Z · Ver todo / ampliar selección
                 <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
