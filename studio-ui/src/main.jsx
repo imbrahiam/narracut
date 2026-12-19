@@ -524,6 +524,29 @@ function App({ bridge }) {
     pauseAt.current = [t, stop];
     seek(t);
   }
+  // Q: back to just before the last cut the cursor passed, to hear the splice again.
+  // Pressed again within 2.5 s, one cut further back.
+  const lastBack = useRef(null);
+  function backToCut() {
+    const now = playhead.read() ?? audioRange.current?.at ?? pos ?? sel[0];
+    const again = lastBack.current && performance.now() - lastBack.current.at < 2500;
+    const before = again ? lastBack.current.cut : now - Math.round(p.rate * 0.05);
+    let cut = null;
+    for (let k = cuts.length - 1; k >= 0; k--)
+      if (cuts[k][1] <= before) {
+        cut = cuts[k];
+        break;
+      }
+    if (!cut) return toast("No hay un corte antes del cursor");
+    lastBack.current = { cut: cut[0], at: performance.now() };
+    const t = Math.max(0, cut[0] - Math.round(p.rate * 2));
+    if (t < view[0] || t >= view[1]) fit(t + n * 0.2, n);
+    setSel([t, t]);
+    if (playing) {
+      const last = audioRange.current;
+      start(target, t, last?.b ?? p.frames, last?.how ?? behavior, t);
+    } else place(t);
+  }
   async function resizeCut({ range, delta }) {
     if (!delta) return;
     reset();
@@ -1031,6 +1054,7 @@ function App({ bridge }) {
       if (k === "x") edit("cut");
       if (k === "r") edit("restore");
       if (k === "m") markReviewed();
+      if (k === "q") backToCut();
       if (k === "a") compare("raw");
       if (k === "b") compare("edit");
       if (k === "v") toggleAb();
@@ -1958,6 +1982,7 @@ function App({ bridge }) {
                 <br />A / B · Crudo / montaje en el mismo punto
                 <br />V · Al abrir una revisión, crudo y después montaje
                 <br />X / R · Cortar / recuperar
+                <br />Q · Volver a antes del último corte (otra vez: el anterior)
                 <br />M · Marcar el corte naranja como escuchado
                 <br />F / Z · Ver todo / ampliar selección
                 <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
