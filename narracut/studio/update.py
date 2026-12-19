@@ -133,13 +133,23 @@ def download(entry, chan=None, folder=None):
 WINDOWS = r"""param($Wait, $Zip, $Target)
 $ErrorActionPreference = "Stop"
 Wait-Process -Id $Wait -ErrorAction SilentlyContinue
+Start-Sleep -Milliseconds 350
 $work = Join-Path $env:TEMP ("sona-update-" + [guid]::NewGuid().ToString("N"))
 Expand-Archive -Path $Zip -DestinationPath $work -Force
 Get-ChildItem -Recurse -File (Join-Path $work "Sona") | Unblock-File
-if (Test-Path $Target) { Remove-Item -Recurse -Force $Target }
-Move-Item (Join-Path $work "Sona") $Target
+$removed = $false
+for ($attempt = 0; $attempt -lt 20; $attempt++) {
+    if (-not (Test-Path $Target)) { $removed = $true; break }
+    Remove-Item -Recurse -Force $Target -ErrorAction SilentlyContinue
+    if (-not (Test-Path $Target)) { $removed = $true; break }
+    Start-Sleep -Milliseconds 250
+}
+if (-not $removed) { throw "No se pudo cerrar la instalación anterior de Sona." }
+Move-Item (Join-Path $work "Sona") $Target -Force
 Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-Start-Process (Join-Path $Target "Sona.exe")
+$exe = Join-Path $Target "Sona.exe"
+if (-not (Test-Path $exe)) { throw "La actualización no contiene Sona.exe." }
+Start-Process -FilePath $exe -WorkingDirectory $Target
 """
 
 MAC = """while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
