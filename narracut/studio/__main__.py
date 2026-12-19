@@ -1,4 +1,6 @@
 import sys
+import queue
+import threading
 from pathlib import Path
 
 import sounddevice as sd
@@ -80,7 +82,7 @@ class Job(QThread):
             self.error.emit(str(exc))
 
 
-def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=None, speed=1.0):
+def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=None, speed=1.0, volume=1.0):
     """Play on `device`, an (index, output channels) pair; None is the system default.
     `speed` above 1 plays faster at the same pitch."""
     from . import output
@@ -96,17 +98,52 @@ def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=No
         device=index,
     ) as stream:
         stretch = Stretch(speed, rate, channels) if speed != 1 else None
+        # Disk reads run ahead of PortAudio. A slow filesystem or antivirus scan
+        # therefore cannot interrupt the real-time output thread.
         while not job.isInterruptionRequested():
-            for i, data in blocks(source, spans, a, b, 1024, breaths):
-                if job.isInterruptionRequested():
-                    return
-                data = output.fit(data, channels)
+            chunks = queue.Queue(maxsize=8)
+            sentinel = object()
+            failure = []
+
+            def read_ahead():
+                try:
+                    for item in blocks(source, spans, a, b, 8192, breaths):
+                        while not job.isInterruptionRequested():
+                            try:
+                                chunks.put(item, timeout=0.1)
+                                break
+                            except queue.Full:
+                                pass
+                        if job.isInterruptionRequested():
+                            break
+                except BaseException as exc:
+                    failure.append(exc)
+                finally:
+                    while True:
+                        try:
+                            chunks.put(sentinel, timeout=0.1)
+                            break
+                        except queue.Full:
+                            if job.isInterruptionRequested():
+                                return
+
+            reader = threading.Thread(target=read_ahead, daemon=True)
+            reader.start()
+            while not job.isInterruptionRequested():
+                item = chunks.get()
+                if item is sentinel:
+                    break
+                i, raw = item
+                data = output.fit(raw, channels)
                 if stretch:
                     data = stretch.feed(data)
                 if len(data):
-                    stream.write(data)
-                job.pos = i + len(data)
+                    stream.write(data * volume)
+                job.pos = i + len(raw)
                 job.value.emit(job.pos)
+            reader.join(timeout=1)
+            if failure:
+                raise failure[0]
             if repeat_from is None:
                 return
             a = repeat_from

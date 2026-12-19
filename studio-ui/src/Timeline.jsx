@@ -8,6 +8,7 @@ import { Avatar, peerColor, samePerson } from "./Avatar";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 const cache = new Map();
 const GRIP = 28; // px: the overview window never gets thinner than a finger's worth to drag
+const WAVE_SCALE = 0.42;
 // Keep guard audio on both sides so the next wheel frame already has peaks.
 export function preload(cmd, p, l, r) {
   const n = r - l;
@@ -101,6 +102,7 @@ export function Timeline({
   openItem,
   peers = [],
   territories = [],
+  hidePastCuts = false,
 }) {
   const ref = useRef(),
     mini = useRef(),
@@ -125,8 +127,10 @@ export function Timeline({
   const [start, end] = review ? reviewWindow(review, p) : [0, 0];
   const buffer = useEnvelope(cmd, p, l, r, overview);
   const visibleParts = React.useMemo(
-    () => p.parts.filter(([a, b]) => a < r && b > l),
-    [p.parts, l, r],
+    () => p.parts.filter(([a, b, kept]) =>
+      a < r && b > l && !(hidePastCuts && !kept && b <= (pos ?? sel[0]))
+    ),
+    [p.parts, l, r, hidePastCuts, pos, sel],
   );
   const parts = React.useMemo(
     () =>
@@ -166,8 +170,11 @@ export function Timeline({
       last = timeStamp;
       const rect = track.getBoundingClientRect();
       const unit = deltaMode === 1 ? 16 : deltaMode === 2 ? rect.width : 1;
-      const pan = axis === "x";
-      const delta = (pan ? dx : dy) * unit;
+      // Wheel scroll pans. Hold Ctrl/Cmd to zoom smoothly around the pointer,
+      // matching the interaction used by professional audio editors.
+      const zooming = event.ctrlKey || event.metaKey;
+      const pan = !zooming;
+      const delta = (pan ? (dx || dy) : dy) * unit;
       if (!delta || !rect.width) return;
       const pivot = clamp((event.clientX - rect.left) / rect.width, 0, 1);
       setView((previous) => {
@@ -177,10 +184,7 @@ export function Timeline({
           ? size
           : clamp(
               // Small trackpads: a pinch (ctrlKey) or one swipe should go a long way.
-              Math.round(
-                size *
-                  Math.exp(clamp(delta, -240, 240) * (event.ctrlKey ? 0.025 : 0.007)),
-              ),
+              Math.round(size * Math.exp(clamp(delta, -240, 240) * 0.012)),
               Math.min(64, p.frames),
               p.frames,
             );
@@ -217,7 +221,7 @@ export function Timeline({
       for (let i = first; i < limit; i++) {
         const left = Math.max(0, ((start - l + i * stride) * w) / n);
         const right = Math.min(w, ((start - l + (i + 1) * stride) * w) / n);
-        const dy = Math.max(0.65, values[i] * h * 0.46);
+        const dy = Math.max(0.65, values[i] * h * WAVE_SCALE);
         ctx.fillRect(
           left,
           h / 2 - dy,
@@ -244,7 +248,7 @@ export function Timeline({
     const h = canvas.clientHeight,
       step = canvas.clientWidth / overview.length;
     overview.forEach((peak, i) => {
-      const dy = Math.max(0.65, peak * h * 0.46);
+      const dy = Math.max(0.65, peak * h * WAVE_SCALE);
       ctx.fillRect(i * step, h / 2 - dy, step + 0.18, dy * 2);
     });
   }, [overview, width, height, theme]);

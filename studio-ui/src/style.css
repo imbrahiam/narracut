@@ -529,7 +529,8 @@ h1 {
   isolation: isolate;
 }
 .track {
-  flex: 1;
+  /* Keep waveform geometry stable while the horizontal view changes. */
+  flex: 0 0 clamp(140px, 22vh, 190px);
   cursor: crosshair;
 }
 .track canvas,
@@ -885,6 +886,26 @@ h1 {
   /* Slides from the right of the line at the start to its left at the end, never clipped. */
   transform: translate(calc(var(--at) * -100%), -50%);
   outline: 2px solid var(--canvas);
+}
+.volumeControl {
+  display: grid;
+  gap: 7px;
+  padding: 7px 10px 10px;
+  color: var(--muted);
+  font-size: 12px;
+}
+.volumeControl span {
+  display: flex;
+  justify-content: space-between;
+  gap: 24px;
+}
+.volumeControl b {
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.volumeControl input {
+  width: 180px;
+  accent-color: var(--primary);
 }
 .transport {
   justify-content: space-between;

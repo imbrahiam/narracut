@@ -799,14 +799,17 @@ class Bridge(QObject):
         return zones
 
     def peaks(self, l, r, w):
-        if r - l <= self.p.rate * 16:
+        # Once the background index exists, serve every zoom from RAM. Reading
+        # short windows directly from a large WAV on the UI thread caused the
+        # occasional freeze while scrolling or zooming.
+        if self.index is not None:
+            x = envelope(self.index, l, r, w)
+            y = x[:, 1] * 1.45 + x[:, 0] * 0.12
+        elif r - l <= self.p.rate * 16:
             with sf.SoundFile(self.p.source) as f:
                 f.seek(l)
                 data = f.read(r - l, dtype="float32", always_2d=True)
             y = reduce_peaks(data, w)
-        elif self.index is not None:
-            x = envelope(self.index, l, r, w)
-            y = x[:, 1] * 1.45 + x[:, 0] * 0.12
         else:
             return []
         return np.clip(y * 2.35, 0, 1).round(4).tolist()
@@ -844,11 +847,12 @@ class Bridge(QObject):
             raise ValueError("No hay audio en esta selección.")
         breaths = p.breaths if target == "edit" else ()
         device = output.resolve()
+        volume = output.volume()
         speed = getattr(self, "speed", 1.0)
         self.playing_args = [a, b, target, *options]
         self.set_presence(pos=a, playing=True, force=True)
         job = self.player = Job(
-            lambda j: play(j, source, rate, spans, a, b, repeat_from, breaths, device, speed)
+            lambda j: play(j, source, rate, spans, a, b, repeat_from, breaths, device, speed, volume)
         )
         job.pos = a
         job.value.connect(self.position)
@@ -1475,14 +1479,17 @@ class Bridge(QObject):
                 if args is None:
                     # Rescanning restarts PortAudio, so only while nothing plays.
                     return json.dumps(
-                        {"devices": output.devices(refresh=not self.player), "chosen": output.chosen()}
+                        {"devices": output.devices(refresh=not self.player), "chosen": output.chosen(), "volume": output.volume()}
                     )
-                output.choose(args.get("name"))
+                if "name" in args:
+                    output.choose(args.get("name"))
+                if "volume" in args:
+                    output.set_volume(args["volume"])
                 if self.player:
                     # Continue from the same point on the new device.
                     a, b, target, *options = self.playing_args
                     self.playback([max(a, self.player.pos), b, target, *options])
-                return json.dumps({"devices": output.devices(refresh=False), "chosen": output.chosen()})
+                return json.dumps({"devices": output.devices(refresh=False), "chosen": output.chosen(), "volume": output.volume()})
             elif name == "speed":
                 from .speed import SPEEDS
 

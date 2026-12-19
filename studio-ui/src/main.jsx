@@ -44,6 +44,8 @@ import {
   Cloud,
   CloudOff,
   RefreshCw,
+  Eye,
+  EyeOff,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import {
@@ -338,6 +340,7 @@ function App({ bridge }) {
     [precise, detail] = useState(false),
     [format, formatAs] = useState("mp3"),
     [part, selectionOnly] = useState(false),
+    [hidePastCuts, setHidePastCuts] = useState(() => localStorage.getItem("sona.hidePastCuts") === "1"),
     [overview, index] = useState([]),
     [peers, setPeers] = useState([]),
     [listener, setListener] = useState("astra"),
@@ -785,6 +788,14 @@ function App({ bridge }) {
     if (playing && t === target) return toggle();
     const range = clip || view;
     const last = audioRange.current;
+    // Switching raw/montage while paused changes only the source. Keep the
+    // exact paused frame and endpoint so the next Space resumes there.
+    if (!playing && last) {
+      mode(t);
+      pauseAt.current = [last.at, last.b];
+      seek(last.at);
+      return;
+    }
     if (playing && last?.at >= range[0] && last.at < range[1])
       return start(t, last.at, last.b, last.how, last.origin);
     start(t, ...range, behavior);
@@ -846,6 +857,11 @@ function App({ bridge }) {
     localStorage.setItem("sona.abPair", ab ? "0" : "1");
     setAb(!ab);
     toast(ab ? "Escucha solo la versión elegida" : "Escucha crudo y después montaje");
+  }
+  function togglePastCuts() {
+    const next = !hidePastCuts;
+    localStorage.setItem("sona.hidePastCuts", next ? "1" : "0");
+    setHidePastCuts(next);
   }
   function transport(next) {
     const how = behavior === next ? "once" : next;
@@ -996,6 +1012,7 @@ function App({ bridge }) {
       if (k === "h") soften();
       if (k === "x") edit("cut");
       if (k === "r") edit("restore");
+      if (k === "m") confirm();
       if (k === "a") compare("raw");
       if (k === "b") compare("edit");
       if (k === "v") toggleAb();
@@ -1225,6 +1242,7 @@ function App({ bridge }) {
                       <button
                         key={v}
                         className={target === v ? "on" : ""}
+                        title={k ? "Montaje · B · conserva la posición al cambiar" : "Crudo · A · conserva la posición al cambiar"}
                         onClick={() => compare(v)}
                       >
                         {k ? "Montaje" : "Crudo"}
@@ -1477,6 +1495,13 @@ function App({ bridge }) {
                   <Icon tip="Ver todo · F" onClick={full}>
                     <Maximize />
                   </Icon>
+                  <Icon
+                    tip={hidePastCuts ? "Mostrar cortes ya escuchados" : "Ocultar cortes ya escuchados hasta el cursor"}
+                    aria-pressed={hidePastCuts}
+                    onClick={togglePastCuts}
+                  >
+                    {hidePastCuts ? <EyeOff /> : <Eye />}
+                  </Icon>
                 </div>
                 {precise && (
                   <div className="fine">
@@ -1512,6 +1537,7 @@ function App({ bridge }) {
                     edit,
                     overview,
                     openItem,
+                    hidePastCuts,
                     place,
                     resizeCut,
                     reset,
@@ -1874,6 +1900,7 @@ function App({ bridge }) {
                 <br />A / B · Crudo / montaje en el mismo punto
                 <br />V · Al abrir una revisión, crudo y después montaje
                 <br />X / R · Cortar / recuperar
+                <br />M · Marcar la revisión actual como revisada
                 <br />F / Z · Ver todo / ampliar selección
                 <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
                 <br />↑ / ↓ · Cambiar fragmento

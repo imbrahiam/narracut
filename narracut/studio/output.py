@@ -14,6 +14,14 @@ import sounddevice as sd
 FILE = Path.home() / ".narracut" / "studio" / "salida.json"
 
 
+def volume():
+    try:
+        value = float(json.loads(FILE.read_text(encoding="utf-8")).get("volume", 1.0))
+    except (OSError, ValueError, TypeError):
+        value = 1.0
+    return max(0.0, min(1.0, value))
+
+
 def chosen():
     try:
         return json.loads(FILE.read_text(encoding="utf-8")).get("name")
@@ -26,8 +34,15 @@ def choose(name):
     if name is not None and name not in {d["name"] for d in devices(refresh=False)}:
         raise ValueError("Esa salida de audio ya no está conectada.")
     FILE.parent.mkdir(parents=True, exist_ok=True)
-    FILE.write_text(json.dumps({"name": name}), encoding="utf-8")
+    FILE.write_text(json.dumps({"name": name, "volume": volume()}), encoding="utf-8")
     return name
+
+
+def set_volume(value):
+    value = max(0.0, min(1.0, float(value)))
+    FILE.parent.mkdir(parents=True, exist_ok=True)
+    FILE.write_text(json.dumps({"name": chosen(), "volume": value}), encoding="utf-8")
+    return value
 
 
 def devices(refresh=True):
@@ -44,11 +59,17 @@ def devices(refresh=True):
         listed = sd.query_devices()
     except sd.PortAudioError:
         return []
-    return [
-        {"name": d["name"], "channels": d["max_output_channels"], "default": i == default}
-        for i, d in enumerate(listed)
-        if d["max_output_channels"] > 0
-    ]
+    # Windows and aggregate drivers often expose the same endpoint more than
+    # once. Keep one row per name, preferring the system default.
+    unique = {}
+    for i, d in enumerate(listed):
+        if d["max_output_channels"] <= 0:
+            continue
+        name = d["name"]
+        row = {"name": name, "channels": d["max_output_channels"], "default": i == default}
+        if name not in unique or row["default"]:
+            unique[name] = row
+    return list(unique.values())
 
 
 def resolve(name=None):
