@@ -213,6 +213,16 @@ class FinalizeTests(unittest.TestCase):
         self.assertTrue(any(n.endswith(".escuchas") for n in files))
         self.assertIn("pendientes.csv", files)
 
+    def test_a_stand_in_listener_keeps_what_astra_heard(self):
+        with patch.object(triage.astra, "request", return_value=KEEP), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            finalize.run(self.root, workers=1, log=lambda m: None)
+        p = finalize.share(self.root, Project(self.root))
+        before = triage.file(p, 0)
+        with patch.object(triage.astra, "LISTENER", "gemini-x"):
+            self.assertEqual(triage.file(p, 0), before)  # same verdict slot: not heard again
+            self.assertTrue(triage.cached(p, 0)["auto"])
+
     def test_montage_words_follow_the_cuts(self):
         p = Project(self.root)
         p.change(0, 40000, False)

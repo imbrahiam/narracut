@@ -340,12 +340,16 @@ if __name__ == "__main__":
     ap.add_argument("--rounds", type=int, default=3)
     ap.add_argument("--workers", type=int, default=3)
     ap.add_argument("--no-story", action="store_true")
+    ap.add_argument("--oyente", metavar="MODELO",
+                    help="otro modelo con audio que escucha en lugar de Astra; lo ya escuchado se conserva")
     ap.add_argument("--decidir", action="store_true",
                     help="Astra decide y edita sin revisión humana, con cualquier certeza o duración")
     ap.add_argument("--wait", type=int, metavar="MINUTOS",
                     help="si Astra se queda sin cuota, reintentar cada MINUTOS hasta terminar")
     args = ap.parse_args()
     say = lambda m: print(time.strftime("%H:%M:%S"), m, flush=True)  # noqa: E731
+    if args.oyente:
+        astra.LISTENER = args.oyente
     while True:
         done = run(args.project, args.rounds, args.workers, not args.no_story, log=say,
                    decide=args.decidir)

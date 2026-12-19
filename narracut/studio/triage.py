@@ -380,7 +380,7 @@ def listen(p, i, request=None, phase=None, decide=False):
     if phase:
         phase(i, "save")
     result.update(
-        model=getattr(p, "review_model", astra.MODEL),
+        model=getattr(p, "review_model", astra.LISTENER or astra.MODEL),
         effort=getattr(p, "review_effort", "low"),
         bytes=len(audio),
         index=i,

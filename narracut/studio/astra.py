@@ -17,6 +17,9 @@ from scipy.signal import resample_poly
 from .engine import blocks
 
 MODEL = "gpt-6.3-astra"
+# The model that actually hears, when another one stands in for Astra (finalize --oyente).
+# Verdicts stay keyed by MODEL, so what Astra already heard is never heard again.
+LISTENER = None
 CONFIG = Path.home() / ".config/cliproxy"
 HOME = Path.home() / ".narracut" / "studio"
 
@@ -147,7 +150,7 @@ def post(content, effort="low"):
     else:
         key = os.getenv("CLIPROXY_API_KEY") or (CONFIG / "api.key").read_text().strip()
     body = {
-        "model": MODEL,
+        "model": LISTENER or MODEL,
         "store": False,
         "reasoning": {"effort": effort},
         "input": [{"role": "user", "content": content}],
@@ -170,7 +173,7 @@ def post(content, effort="low"):
             )):
                 raise Unavailable("Sin saldo para la revisión de audio.") from exc
         raise ValueError(f"Astra no disponible (HTTP {exc.code}).") from exc
-    if obj.get("status") != "completed" or not obj.get("model", "").startswith(MODEL):
+    if obj.get("status") != "completed" or not obj.get("model", "").startswith(LISTENER or MODEL):
         raise ValueError("Respuesta de Astra incompleta")
     return obj
 
