@@ -53,4 +53,8 @@ jobs:
         if: startsWith(github.ref, 'refs/tags/') || inputs.tag != ''
         env:
           GH_TOKEN: ${{ github.token }}
-        run: gh release upload ${{ inputs.tag || github.ref_name }} Sona-windows-${{ matrix.arch }}.zip packaging/install-windows.ps1 --clobber
+        run: |
+          $tag = "${{ inputs.tag || github.ref_name }}"
+          # The release is made here if nobody made it first (both jobs race; the loser just uploads).
+          gh release view $tag 2>$null; if ($LASTEXITCODE -ne 0) { gh release create $tag --title "Sona $($tag.TrimStart('v'))" --notes "Sona $tag" 2>$null }
+          gh release upload $tag Sona-windows-${{ matrix.arch }}.zip packaging/install-windows.ps1 --clobber
