@@ -402,7 +402,7 @@ export const Timeline = React.memo(function Timeline({
   function beginEdge(e, part, side) {
     if (e.button || !e.isPrimary) return;
     e.preventDefault();
-    reset();
+    reset(true); // paused: dragging a cut edge keeps where it paused
     const [a, b] = part;
     const low = a === 0 ? 0 : (p.spans.find(([, end]) => end === a)?.[0] ?? a);
     const high =

@@ -128,28 +128,27 @@ def _play_stream(job, stream, channels, source, rate, spans, a, b, repeat_from, 
             chunks = queue.Queue(maxsize=8)
             sentinel = object()
             failure = []
+            done = threading.Event()  # set by this thread: the reader never touches the job
 
             def read_ahead():
                 try:
                     for item in blocks(source, spans, a, b, 2048, breaths):
-                        while not job.isInterruptionRequested():
+                        while not done.is_set():
                             try:
                                 chunks.put(item, timeout=0.1)
                                 break
                             except queue.Full:
                                 pass
-                        if job.isInterruptionRequested():
-                            break
+                        if done.is_set():
+                            return
                 except BaseException as exc:
                     failure.append(exc)
-                finally:
-                    while True:
-                        try:
-                            chunks.put(sentinel, timeout=0.1)
-                            break
-                        except queue.Full:
-                            if job.isInterruptionRequested():
-                                return
+                while not done.is_set():
+                    try:
+                        chunks.put(sentinel, timeout=0.1)
+                        return
+                    except queue.Full:
+                        pass
 
             reader = threading.Thread(target=read_ahead, daemon=True)
             reader.start()
@@ -176,6 +175,7 @@ def _play_stream(job, stream, channels, source, rate, spans, a, b, repeat_from, 
                 start, size, before = written[0]
                 job.pos = start + min(size, max(0, heard - before))
                 job.value.emit(job.pos)
+            done.set()
             if job.isInterruptionRequested():
                 break
             reader.join(timeout=1)

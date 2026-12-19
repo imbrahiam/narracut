@@ -437,7 +437,10 @@ function App({ bridge }) {
       setView([0, p.frames]);
     }
   }
-  function reset() {
+  // keepPause: an edit made while paused (dragging a cut edge) keeps the paused point,
+  // so play resumes exactly there.
+  function reset(keepPause = false) {
+    if (keepPause && !playing && pauseAt.current) return;
     pauseAt.current = null;
     playhead.set(null);
     seek(null);
@@ -517,10 +520,10 @@ function App({ bridge }) {
     }
     const how = ongoing();
     const stop = how === "continuous" ? p.frames : Math.max(end, t + 1);
-    playhead.set(null);
+    playhead.set(t); // the line stays where it was clicked
     const kept = p.spans.some(([x, y]) => x <= t && t < y);
     mode(cut || !kept ? "raw" : target);
-    audioRange.current = { origin: t, b: stop, at: t, how };
+    audioRange.current = { origin: t, b: stop, end: stop, at: t, how };
     pauseAt.current = [t, stop];
     seek(t);
   }
@@ -552,7 +555,7 @@ function App({ bridge }) {
   }
   async function resizeCut({ range, delta }) {
     if (!delta) return;
-    reset();
+    reset(true);
     setDiscard(true);
     const data = await change(delta);
     if (!data) return;
@@ -697,7 +700,7 @@ function App({ bridge }) {
             rate: data?.rate || 48000,
             speed: speed || 1,
             spans: target === "edit" ? data?.spans : null,
-            end: audioRange.current.b,
+            end: audioRange.current.end ?? audioRange.current.b,
           });
         }
       }
@@ -744,10 +747,16 @@ function App({ bridge }) {
     }
     if (!d) return;
     adopt(d);
+    // Paused when editing: the line and the resume point stay where it paused.
+    const held = !playing && pauseAt.current ? [pauseAt.current, playhead.read()] : null;
     playhead.set(null);
     audioRange.current = null;
     pauseAt.current = null;
     seek(null);
+    if (held) {
+      pauseAt.current = held[0];
+      if (held[1] != null) playhead.set(held[1]);
+    }
     if (
       ["cut", "restore", "undo", "redo"].includes(args[0]) &&
       id != null &&
@@ -813,7 +822,8 @@ function App({ bridge }) {
     playhead.set(null);
     mode(t);
     const end = how === "continuous" ? p.frames : b;
-    audioRange.current = { origin, b, at: a, how };
+    // b: the range asked for; end: where the audio really stops (continuous: the file's end).
+    audioRange.current = { origin, b, end, at: a, how };
     pauseAt.current = [a, end];
     seek(a);
     cmd("play", [a, end, t, how === "loop" ? origin : null]);
