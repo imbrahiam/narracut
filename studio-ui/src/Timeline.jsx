@@ -165,6 +165,11 @@ export const Timeline = React.memo(function Timeline({
     return span ? Math.min(span[1], span[0] + (m - starts[lo])) : 0;
   };
   const montageLeft = showMontage ? toMontage(l) : 0;
+  // The strip covers more crudo than the view (cuts are closed), so it reads its own peaks.
+  const stripRaw = showMontage
+    ? [Math.round(toRaw(montageLeft)), Math.max(Math.round(toRaw(montageLeft + n)), Math.round(toRaw(montageLeft)) + 64)]
+    : [l, r];
+  const stripBuffer = useEnvelope(cmd, p, Math.min(stripRaw[0], p.frames - 64), Math.min(stripRaw[1], p.frames), overview);
   const parts = React.useMemo(
     () =>
       preview
@@ -321,30 +326,31 @@ export const Timeline = React.memo(function Timeline({
     const w = canvas.clientWidth,
       h = canvas.clientHeight,
       total = starts[p.spans.length];
-    const peak = (raw) => {
-      if (buffer && raw >= buffer.start && raw < buffer.end) {
-        const stride = (buffer.end - buffer.start) / buffer.values.length;
-        return buffer.values[Math.floor((raw - buffer.start) / stride)] || 0;
+    // Highest peak in a crudo range, from the finest data that covers it.
+    const peak = (a, b) => {
+      for (const data of [stripBuffer, buffer]) {
+        if (!data || a < data.start || b > data.end) continue;
+        const stride = (data.end - data.start) / data.values.length;
+        const i0 = Math.floor((a - data.start) / stride),
+          i1 = Math.max(i0 + 1, Math.ceil((b - data.start) / stride));
+        let v = 0;
+        for (let i = i0; i < i1 && i < data.values.length; i++) v = Math.max(v, data.values[i]);
+        return v;
       }
-      return overview.length ? overview[Math.floor((raw / p.frames) * overview.length)] || 0 : 0;
+      return overview.length ? overview[Math.floor((a / p.frames) * overview.length)] || 0 : 0;
     };
     for (let x = 0; x < w; x++) {
       const m0 = montageLeft + (x * n) / w,
         m1 = montageLeft + ((x + 1) * n) / w;
       if (m0 >= total) break;
-      const v = Math.max(peak(toRaw(m0)), peak(toRaw((m0 + m1) / 2)));
+      const a = toRaw(m0),
+        b = toRaw(m1);
+      // A pixel that crosses a splice reads both sides.
+      const v = b > a && b - a <= ((m1 - m0) * 1.01 + 2) ? peak(a, b) : Math.max(peak(a, a + (m1 - m0)), peak(Math.max(0, b - (m1 - m0)), b));
       const dy = Math.max(0.65, v * h * WAVE_SCALE);
       ctx.fillRect(x, h / 2 - dy, 1.18, dy * 2);
     }
-    // Where a cut was closed: a thin mark, so the splices stay visible.
-    ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--cut").trim();
-    for (let k = 1; k < p.spans.length; k++) {
-      const at = starts[k];
-      if (at < montageLeft) continue;
-      if (at > montageLeft + n) break;
-      ctx.fillRect(((at - montageLeft) * w) / n - 0.5, 0, 1, h);
-    }
-  }, [showMontage, buffer, overview, width, starts, montageLeft, n, p.spans, theme]);
+  }, [showMontage, buffer, stripBuffer, overview, width, starts, montageLeft, n, p.spans, theme]);
   useLayoutEffect(() => {
     const canvas = mini.current;
     const ctx = beginPaint(canvas, "--mini");
@@ -754,7 +760,6 @@ export const Timeline = React.memo(function Timeline({
       </div>
       {showMontage && (
         <div className="montageTrack">
-          <span className="montageLabel">Montaje</span>
           <canvas
             ref={strip}
             onPointerDown={(e) => {

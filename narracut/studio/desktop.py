@@ -825,18 +825,24 @@ class Bridge(QObject):
         return zones
 
     def peaks(self, l, r, w):
-        # The same measure at every zoom, the peak, so the speech keeps its size when
-        # zooming (a DAW's waveform): read exactly up close, from the index far away.
+        # One formula at every zoom, level (RMS) plus a little peak: big up close,
+        # never a solid block from afar, and no jump between the two readers.
         if r - l <= self.p.rate * 16:
             with sf.SoundFile(self.p.source) as f:
                 f.seek(l)
                 data = f.read(r - l, dtype="float32", always_2d=True)
-            y = reduce_peaks(data, w)
+            level = np.abs(data).max(axis=1)
+            edges = (np.arange(w, dtype=np.int64) * len(level)) // w
+            edges = np.minimum(edges, max(0, len(level) - 1))
+            peak = np.maximum.reduceat(level, edges)
+            counts = np.diff(edges, append=len(level)).clip(1)
+            rms = np.sqrt(np.add.reduceat(level * level, edges) / counts)
         elif self.index is not None:
-            y = envelope(self.index, l, r, w)[:, 0]
+            x = envelope(self.index, l, r, w)
+            peak, rms = x[:, 0], x[:, 1]
         else:
             return []
-        return np.clip(y * 1.9, 0, 1).round(4).tolist()
+        return np.clip((rms * 1.45 + peak * 0.12) * 2.35, 0, 1).round(4).tolist()
 
     def stop(self):
         if self.player:
