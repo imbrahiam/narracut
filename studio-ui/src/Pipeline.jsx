@@ -20,6 +20,7 @@ const names = {
   scan: "Detectar repeticiones",
   astra: "Revisión auditiva",
   export: "Exportar audio",
+  finalize: "Cierre sin revisión",
   literal: "Transcripción literal",
   utterances: "Transcripción por frases",
   whisper: "Transcripción · Whisper",
@@ -104,6 +105,7 @@ export function Stage({ row }) {
           )}
         </div>
       )}
+      {active && row.detail && <small className="detail">{row.detail}</small>}
       {error && <p>{error}</p>}
     </div>
   );

@@ -300,6 +300,7 @@ function App({ bridge }) {
     [part, selectionOnly] = useState(false),
     [overview, index] = useState([]),
     [peers, setPeers] = useState([]),
+    [listener, setListener] = useState("astra"),
     [progress, report] = useState(0),
     [loading, busy] = useState(true);
   const last = useRef(),
@@ -1757,6 +1758,35 @@ function App({ bridge }) {
                     Desactivar revisión automática
                   </Button>
                 )}
+                <div className="closeOut">
+                  <b>Cerrar el montaje sin revisión</b>
+                  <p className="explain">
+                    Astra escucha todo lo que sigue abierto y decide como editor del video, con
+                    cortes de cualquier duración, sin que nadie revise después. Lo que una persona
+                    confirmó no se toca. Consume cuota: solo empieza cuando lo pulsas.
+                  </p>
+                  <div className="route" role="group" aria-label="Quién escucha">
+                    <button aria-pressed={listener === "astra"} onClick={() => setListener("astra")}>
+                      <AudioLines /> Astra
+                    </button>
+                    <button aria-pressed={listener === "gemini"} onClick={() => setListener("gemini")}>
+                      Gemini
+                    </button>
+                  </div>
+                  <Button
+                    variant="secondary"
+                    disabled={!!job || human + pending === 0}
+                    onClick={() => {
+                      show("");
+                      cmd("finalize", listener);
+                    }}
+                  >
+                    <CheckCheck />
+                    {job === "finalize"
+                      ? "Astra está cerrando el montaje…"
+                      : `Que ${listener === "gemini" ? "Gemini" : "Astra"} decida ${human + pending} abiertos`}
+                  </Button>
+                </div>
               </>
             )}
             {dialog === "collab" && <Collab {...{ p, cmd, adopt }} />}

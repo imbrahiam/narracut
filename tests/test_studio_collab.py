@@ -143,6 +143,40 @@ if __name__ == "__main__":
 
 
 class BridgeCollab(unittest.TestCase):
+    def test_opening_a_project_never_spends_astras_quota_by_itself(self):
+        try:
+            from narracut.studio import desktop
+        except ModuleNotFoundError as exc:
+            if exc.name not in ("PySide6", "sounddevice"):
+                raise
+            self.skipTest("requires studio extra")
+        from unittest.mock import patch
+
+        from narracut.studio import memory, triage
+        from narracut.studio.engine import source_revision, verified_digest
+
+        tmp = Path(self.enterContext(tempfile.TemporaryDirectory()))
+        self.enterContext(patch.object(memory, "HOME", tmp / "memory"))
+        self.enterContext(patch.object(triage, "ROOT", tmp / "triage"))
+        self.enterContext(patch.object(desktop.astra, "HOME", tmp / "home"))
+        root = tmp / "obra"
+        (root / "draft").mkdir(parents=True)
+        source = tmp / "crudo.wav"
+        sf.write(source, np.zeros(48000), 48000)
+        sha = verified_digest(source, source_revision(source))
+        (root / "draft" / "raw.json").write_text(json.dumps({"source": str(source), "source_sha256": sha, "frames": 48000}))
+        (root / "draft" / "plan.json").write_text(json.dumps({"source_sha256": sha, "spans": [[0, 48000]]}))
+        meta = tmp / "home" / "projects" / (Project(root).key + ".json")
+        meta.parent.mkdir(parents=True)
+        meta.write_text(json.dumps({"auto": True}))  # the review was on last time
+        b = desktop.Bridge(None)
+        with patch.object(desktop.Bridge, "start_auto") as start, \
+                patch.object(desktop, "Indexer"):
+            b.load(root)
+        start.assert_not_called()
+        self.assertTrue(b.auto)
+        self.assertTrue(b.state()["paused"])  # Reanudar análisis starts it, by hand
+
     def test_enable_merge_and_history_through_the_app(self):
         try:
             from narracut.studio import desktop

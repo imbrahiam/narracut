@@ -29,7 +29,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from . import activity, astra, collab, ingest, library, memory, output, sync, triage
+from . import activity, astra, collab, finalize, ingest, library, memory, output, sync, triage
 from .__main__ import LABELS, Job, play
 from .acoustic import scan
 from .assistant import Assistant
@@ -563,6 +563,9 @@ class Bridge(QObject):
         self.covered = max(marks, default=None)
         self.resume_at = 0.0
         self.auto = data.get("auto", False)
+        # Listening costs quota: a project never starts it by itself when it opens.
+        # Reanudar análisis (or turning the review on) starts it for this session.
+        self.paused = bool(self.auto)
         self.awaiting = False
         self.use_chatgpt = data.get("chatgpt", False)
         legacy = [i for i in data.get("overrides", []) if type(i) is int and 0 <= i < len(p.queue)]
@@ -601,8 +604,6 @@ class Bridge(QObject):
         self.indexer.start()
         self.remember(project)
         self.send("loaded", self.state())
-        if self.auto:
-            self.start_auto()
 
     def indexed(self):
         if self.indexer and self.sender() == self.indexer:
@@ -833,6 +834,37 @@ class Bridge(QObject):
         if self.sender() == self.worker:
             self.failure = msg
 
+    LISTENERS = {"astra": None, "gemini": "gemini-4-hydrogen-xhigh"}
+
+    def close_with_astra(self, listener):
+        """Astra decides every review still open in this project, cuts included, with
+        no person after it: the same as `finalize --decidir`, started from the app."""
+        p, root = self.p, self.sync_root()
+        if root is None or p.manual:
+            raise ValueError("Abre el montaje desde su carpeta para que Astra lo cierre.")
+        if not triage.words(p):
+            raise ValueError("Falta palabras.json: prepara el montaje primero.")
+        if listener not in self.LISTENERS:
+            raise ValueError("Elige quién escucha.")
+        if p.collab is None:
+            # Astra edits as a collaborator; sharing first lets its cuts arrive live here.
+            self.collaboration(["enable", collab.author_name()])
+            self.send("state", self.state())
+
+        def run(job):
+            astra.LISTENER = self.LISTENERS[listener]
+            try:
+                def log(line):
+                    self.finalize_detail = line
+                    job.value.emit(-1)
+
+                self.result = finalize.run(root, decide=True, log=log)
+            finally:
+                astra.LISTENER = None
+
+        self.finalize_detail = ""
+        self.background("finalize", run)
+
     def background(self, name, fn):
         if self.worker:
             raise ValueError("Ya hay una tarea en curso.")
@@ -880,6 +912,8 @@ class Bridge(QObject):
             self.reviews[value] = self.results[value]
             if not self.reopened(value):
                 self.send("review", [value, self.reviews[value]])
+        elif self.job == "finalize":
+            self.stage("finalize", pct=None, detail=self.finalize_detail)
         else:
             if self.stages[self.job]["pct"] != value:
                 self.stage(self.job, pct=value)
@@ -904,6 +938,17 @@ class Bridge(QObject):
                 self.stop()
                 self.exports.insert(0, self.result)
                 self.persist()
+            if name == "finalize" and self.result:
+                report = self.result
+                self.send(
+                    "notice",
+                    f"Astra cerró {report['resolved']} de {report['reviews']} avisos · "
+                    f"{len(report['open'])} quedan abiertos"
+                    + (" · sin cuota de audio, vuelve a intentarlo luego" if report["status"] == "pausado" else ""),
+                )
+                self.stage("finalize", "done", 100)
+                self.open_project(str(self.sync_root()))  # the queue may have grown
+                return
             if name == "scan":
                 self.reviews = triage.results(p)
             elif name == "astra":
@@ -1353,6 +1398,8 @@ class Bridge(QObject):
             elif name == "sync":
                 if self.sync_command(args) is None and args[0] == "join":
                     return "null"  # the project reopens with the shared files
+            elif name == "finalize":
+                self.close_with_astra(args)
             elif name == "hold":
                 # Pause stops new uploads for this session; resume listens to what is left.
                 self.paused = bool(args)
