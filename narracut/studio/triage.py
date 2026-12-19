@@ -320,7 +320,7 @@ def adopt_shared(p, offsets):
                 if old.get("resuelto") or not data.get("resuelto"):
                     continue
             folder.mkdir(parents=True, exist_ok=True)
-            with NamedTemporaryFile("w", dir=folder, delete=False) as tmp:
+            with NamedTemporaryFile("w", dir=folder, delete=False, encoding="utf-8") as tmp:
                 json.dump(data, tmp)
             Path(tmp.name).replace(target)
             taken += 1
@@ -333,7 +333,7 @@ def resolve(p, i):
     path = file(p, i)
     data = json.loads(path.read_text(encoding="utf8"))
     data["resuelto"] = True
-    with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+    with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(data, tmp)
     Path(tmp.name).replace(path)
     share(p, path, data)
@@ -397,7 +397,7 @@ def listen(p, i, request=None, phase=None, decide=False):
         window=[l, r],
     )
     path.parent.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+    with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(result, tmp)
     Path(tmp.name).replace(path)
     share(p, path, result)

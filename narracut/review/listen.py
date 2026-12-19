@@ -121,7 +121,7 @@ def proxy(source, start, stop, rate):
 
 
 def save(path, obj):
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(obj, tmp, ensure_ascii=False, indent=2)
     os.replace(tmp.name, path)
 

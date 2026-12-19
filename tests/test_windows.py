@@ -13,11 +13,12 @@ class TextIsUtf8(unittest.TestCase):
         missing = []
         for path in sorted(PACKAGE.rglob("*.py")):
             for node in ast.walk(ast.parse(path.read_text(encoding="utf-8"))):
-                if (
-                    isinstance(node, ast.Call)
-                    and isinstance(node.func, ast.Attribute)
-                    and node.func.attr in ("read_text", "write_text")
-                    and not any(k.arg == "encoding" for k in node.keywords)
+                if not isinstance(node, ast.Call) or any(k.arg == "encoding" for k in node.keywords):
+                    continue
+                name = getattr(node.func, "attr", getattr(node.func, "id", None))
+                mode = next((a.value for a in node.args if isinstance(a, ast.Constant) and isinstance(a.value, str)), None)
+                if name in ("read_text", "write_text") or (
+                    name in ("NamedTemporaryFile", "TemporaryFile") and mode and "b" not in mode
                 ):
                     missing.append(f"{path.relative_to(PACKAGE.parent)}:{node.lineno}")
         self.assertEqual(missing, [])

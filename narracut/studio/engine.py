@@ -415,7 +415,7 @@ class Project:
         if self.manual:
             data["acoustic"] = self.queue
             data["scanned"] = self.scanned
-        with NamedTemporaryFile("w", dir=self.file.parent, delete=False) as f:
+        with NamedTemporaryFile("w", dir=self.file.parent, delete=False, encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(f.name, self.file)
         self.version = self.file.stat().st_mtime_ns

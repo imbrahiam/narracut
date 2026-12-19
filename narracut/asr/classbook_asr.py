@@ -114,7 +114,7 @@ def run(job, indices):
                     audio_sha256=hashlib.sha256(audio).hexdigest(),
                 )
                 with tempfile.NamedTemporaryFile(
-                    mode="w", dir=directory, delete=False
+                    mode="w", dir=directory, delete=False, encoding="utf-8"
                 ) as tmp:
                     json.dump(result, tmp, indent=2, ensure_ascii=False)
                 os.replace(tmp.name, dest)
