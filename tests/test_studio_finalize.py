@@ -83,6 +83,19 @@ class FinalizeTests(unittest.TestCase):
         self.assertEqual(report["status"], "listo")
         self.assertEqual([x["index"] for x in report["open"]], [0])
 
+    def test_when_astra_contradicts_itself_the_audio_stays(self):
+        cut = {**KEEP, "accion": "cortar", "cortes": [{"desde": 0, "hasta": 1}]}
+        back = {**KEEP, "accion": "restaurar", "recuperar": [{"desde": 0, "hasta": 1}]}
+        answers = iter([cut, back, cut])  # cut, then restore, then the cut again
+
+        with patch.object(triage.astra, "request", side_effect=lambda *_: next(answers, KEEP)), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            report = finalize.run(self.root, workers=1, log=lambda m: None, decide=True)
+        p = finalize.share(self.root, Project(self.root))
+        self.assertEqual(p.spans[0][0], 0)  # the audio came back and stayed
+        applied = [a["accion"] for r in report["rounds"] for a in r["applied"]]
+        self.assertEqual(applied, ["cortar", "restaurar"])
+
     def test_a_pause_past_the_last_word_is_ignored(self):
         listed = [[0, 100, "a"], [200, 300, "b"]]
         self.assertEqual(triage.cuts({"cortes": [{"hueco": 1}]}, listed, 16000), [])

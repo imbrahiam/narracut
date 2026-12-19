@@ -105,9 +105,15 @@ def accept(p, rounds, decide=False):
         if not result or (result.get("certeza") == "baja" and not result.get("decidido")):
             continue
         edits = triage.outside(p, triage.suggested(p, i, result))
-        if not edits or len(p.astra.get(str(i), [])) >= 4 * rounds:
-            continue
         keep = result["accion"] == "restaurar"
+        history = p.astra.get(str(i), [])
+        if not keep:
+            # Astra already brought this audio back for this review: when it contradicts
+            # itself the audio stays, or two cached verdicts would undo each other forever.
+            restored = [h for h in history if len(h) > 2]
+            edits = [e for e in edits if not any(e[0] < y and e[1] > x for x, y, *_ in restored)]
+        if not edits or len(history) >= 4 * rounds:
+            continue
         p.edit_many(edits, keep, index=i, machine=True)
         applied.append({"index": i, "accion": result["accion"], "edits": [list(e) for e in edits],
                         "seconds": round(sum(b - a for a, b in edits) / p.rate, 2)})
