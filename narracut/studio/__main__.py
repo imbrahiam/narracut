@@ -1,3 +1,4 @@
+import collections
 import sys
 import queue
 import threading
@@ -86,17 +87,40 @@ def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=No
     """Play on `device`, an (index, output channels) pair; None is the system default.
     `speed` above 1 plays faster at the same pitch."""
     from . import output
-    from .speed import Stretch
 
     index, available = device or (None, 2)
     channels = output.stream_channels(available)
-    with sd.OutputStream(
+    stream = sd.OutputStream(
         samplerate=rate,
         channels=channels,
         dtype="float32",
         latency="low",
         device=index,
-    ) as stream:
+    )
+    stream.start()
+    try:
+        _play_stream(job, stream, channels, source, rate, spans, a, b, repeat_from, breaths, speed, volume)
+    finally:
+        # Stopping a device takes ~0.1 s (CoreAudio). Do it off this thread so a pause
+        # returns, and the next play starts, at once.
+        # A pause discards what the device holds; the natural end lets it finish.
+        drain = not job.isInterruptionRequested()
+        threading.Thread(target=_close, args=(stream, drain), daemon=True).start()
+
+
+def _close(stream, drain):
+    try:
+        stream.stop() if drain else stream.abort()
+        stream.close()
+    except sd.PortAudioError:
+        pass
+
+
+def _play_stream(job, stream, channels, source, rate, spans, a, b, repeat_from, breaths, speed, volume):
+    from . import output
+    from .speed import Stretch
+
+    if True:
         stretch = Stretch(speed, rate, channels) if speed != 1 else None
         # Disk reads run ahead of PortAudio. A slow filesystem or antivirus scan
         # therefore cannot interrupt the real-time output thread.
@@ -107,7 +131,7 @@ def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=No
 
             def read_ahead():
                 try:
-                    for item in blocks(source, spans, a, b, 8192, breaths):
+                    for item in blocks(source, spans, a, b, 2048, breaths):
                         while not job.isInterruptionRequested():
                             try:
                                 chunks.put(item, timeout=0.1)
@@ -129,6 +153,11 @@ def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=No
 
             reader = threading.Thread(target=read_ahead, daemon=True)
             reader.start()
+            # Report the frame being heard, not the one just written: what the device
+            # still holds (its latency) is subtracted, mapped back through the cuts.
+            lag = int(round(stream.latency * rate * (speed or 1)))
+            written = collections.deque()  # (raw start, frames, source frames out before)
+            out = 0
             while not job.isInterruptionRequested():
                 item = chunks.get()
                 if item is sentinel:
@@ -139,8 +168,16 @@ def play(job, source, rate, spans, a, b, repeat_from=None, breaths=(), device=No
                     data = stretch.feed(data)
                 if len(data):
                     stream.write(data * volume)
-                job.pos = i + len(raw)
+                written.append((i, len(raw), out))
+                out += len(raw)
+                heard = out - lag
+                while len(written) > 1 and written[1][2] <= heard:
+                    written.popleft()
+                start, size, before = written[0]
+                job.pos = start + min(size, max(0, heard - before))
                 job.value.emit(job.pos)
+            if job.isInterruptionRequested():
+                break
             reader.join(timeout=1)
             if failure:
                 raise failure[0]

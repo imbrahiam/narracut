@@ -678,7 +678,7 @@ function App({ bridge }) {
       if (name === "overview") index(x);
       if (name === "playing") playingNow(x);
       if (name === "position") {
-        if (!audioRange.current) return;
+        if (!audioRange.current || audioRange.current.paused) return;
         // WebChannel can deliver the last buffered position after pause. Never
         // let that stale event move the cursor backwards, except for an
         // intentional loop jump.
@@ -692,12 +692,12 @@ function App({ bridge }) {
         if (!dialog) {
           const { target, speed, p: data } = live.current;
           // The reported block is still queued in the device (8192 frames ahead).
+          // The backend reports the frame being heard (device latency already removed).
           playhead.sync(x, {
             rate: data?.rate || 48000,
             speed: speed || 1,
             spans: target === "edit" ? data?.spans : null,
             end: audioRange.current.b,
-            lead: 8192,
           });
         }
       }
@@ -817,6 +817,14 @@ function App({ bridge }) {
     pauseAt.current = [a, end];
     seek(a);
     cmd("play", [a, end, t, how === "loop" ? origin : null]);
+    // The cursor moves now, not when the first report arrives.
+    if (!dialog)
+      playhead.begin(a, {
+        rate: p.rate,
+        speed,
+        spans: t === "edit" ? p.spans : null,
+        end,
+      });
   }
   // A / B switch versions at the same point while playing.
   function compare(t) {
@@ -923,10 +931,16 @@ function App({ bridge }) {
   async function toggle() {
     afterEnd.current = null;
     if (playing) {
+      // Freeze where it is at once; the audio's exact frame refines it a moment later.
+      // The cursor stays at the pause, never back where playback started.
+      const shown = playhead.read();
+      if (shown != null) playhead.set(shown);
+      if (audioRange.current) audioRange.current.paused = true; // late reports are ignored
+      playingNow(false);
       const at = await cmd("pause");
-      if (at != null) {
-        const exact = Math.max(at, audioRange.current?.at ?? at);
-        playhead.set(null);
+      const exact = at ?? shown;
+      if (exact != null) {
+        playhead.set(exact);
         if (audioRange.current) audioRange.current.at = exact;
         pauseAt.current = [exact, pauseAt.current?.[1] ?? p.frames];
         seek(exact);
@@ -942,7 +956,7 @@ function App({ bridge }) {
       const last = audioRange.current;
       start(
         target,
-        Math.max(pauseAt.current[0], last?.at ?? pauseAt.current[0]),
+        pauseAt.current[0], // exactly where it paused
         last?.b ?? pauseAt.current[1],
         last?.how ?? behavior,
         last?.origin,

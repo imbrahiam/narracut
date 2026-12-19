@@ -223,9 +223,11 @@ export const Timeline = React.memo(function Timeline({
         return;
       }
       if (pan.current || drag.current) return;
-      if (performance.now() - manualAt.current < 4000) return; // scrolled by hand
       const pos = playhead.read();
       const left = vl + shiftRef.current;
+      // Moved by hand a moment ago: leave the view alone while the line is still on
+      // screen, but never let it run off the right edge.
+      if (performance.now() - manualAt.current < 4000 && pos >= left && pos <= left + n * 0.92) return;
       const desired = clamp(Math.round(pos - n / 2), 0, frames - n);
       if (pos < left || pos > left + n) {
         // A jump (loop, go-to) or the line got away: center it right now.

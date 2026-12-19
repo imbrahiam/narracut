@@ -35,9 +35,22 @@ class TransportTests(unittest.TestCase):
         job = Mock()
         job.isInterruptionRequested.side_effect = lambda: job.value.emit.call_count >= 5
         with patch("narracut.studio.__main__.sd.OutputStream") as stream:
+            stream.return_value.latency = 0.0  # positions are the frames heard: none queued here
             play(job, self.path, 48000, [(0, 500), (750, 48000)], 250, 900, repeat)
             self.assertEqual(stream.call_count, 1)
             return [c.args[0] for c in job.value.emit.call_args_list]
+
+    def test_reports_the_frame_heard_across_a_cut(self):
+        # 100 frames still queued in the device: the report trails what was written and
+        # crosses the cut (500 -> 750) through the kept spans.
+        from narracut.studio.__main__ import play
+
+        job = Mock()
+        job.isInterruptionRequested.return_value = False
+        with patch("narracut.studio.__main__.sd.OutputStream") as stream:
+            stream.return_value.latency = 100 / 48000
+            play(job, self.path, 48000, [(0, 500), (750, 48000)], 250, 900, None)
+        self.assertEqual([c.args[0] for c in job.value.emit.call_args_list], [400, 800])
 
     def test_clip_stops_at_end(self):
         self.assertEqual(self.render(None), [500, 900])

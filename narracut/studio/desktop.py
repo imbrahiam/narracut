@@ -844,7 +844,7 @@ class Bridge(QObject):
             return []
         return np.clip((rms * 1.45 + peak * 0.12) * 2.35, 0, 1).round(4).tolist()
 
-    def stop(self):
+    def stop(self, notify=True):
         if self.player:
             at = self.player.pos
             self.player.finished.disconnect(self.finished_play)
@@ -854,10 +854,11 @@ class Bridge(QObject):
             self.player.deleteLater()
             self.player = None
             self.set_presence(pos=at, playing=False, force=True)
-        self.send("playing", False)
+        if notify:
+            self.send("playing", False)
 
     def playback(self, args):
-        self.stop()
+        self.stop(notify=False)  # restarting: the play button must not blink off
         p = self.p
         a, b, target, *options = args
         repeat_from = options[0] if options else None
