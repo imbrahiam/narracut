@@ -1,7 +1,7 @@
 import React, { useEffect, useState } from "react";
 import { RotateCcw, History, TriangleAlert, Cloud, CloudOff, Copy, Check } from "lucide-react";
 import { Button } from "./components/ui/button";
-import { samePerson } from "./Avatar";
+import { Avatar, samePerson } from "./Avatar";
 
 function stamp(frame, rate) {
   const s = Math.round((frame || 0) / rate);
@@ -125,16 +125,22 @@ export function Collab({ p, cmd, adopt }) {
       <div className="people">
         {shared.people.map((person) => {
           const zone = shared.territories?.find((t) => samePerson(t.author, person.name));
+          const mine = samePerson(person.name, shared.author);
           return (
-            <span key={person.name} className={samePerson(person.name, shared.author) ? "me" : ""}>
-              {person.name}
-              <small>
-                {person.changes} cambios · {ago(person.time)}
-                {zone && shared.territories.length > 1
-                  ? ` · ${zone.mine ? "tu" : "su"} parte ${stamp(zone.a, p.rate)}–${stamp(zone.b, p.rate)}`
-                  : ""}
-              </small>
-            </span>
+            <div key={person.name}>
+              <Avatar name={person.name} size={28} />
+              <span>
+                <b>{person.name}</b>
+                <small>
+                  {person.changes} cambios · {ago(person.time)}
+                </small>
+              </span>
+              {zone && shared.territories.length > 1 && (
+                <small className="part">
+                  {mine ? "Tu parte" : "Su parte"} {stamp(zone.a, p.rate)}–{stamp(zone.b, p.rate)}
+                </small>
+              )}
+            </div>
           );
         })}
       </div>
@@ -153,6 +159,7 @@ export function Collab({ p, cmd, adopt }) {
             key={c.id}
             className={[c.undone && "undone", c.conflict && "conflict"].filter(Boolean).join(" ")}
           >
+            <Avatar name={c.author} size={24} />
             <div>
               <b>{c.label}</b>
               <small>
@@ -164,7 +171,7 @@ export function Collab({ p, cmd, adopt }) {
             {!c.undone && (
               <Button
                 size="sm"
-                variant="secondary"
+                variant="ghost"
                 title={c.revert ? "Volver a aplicar el cambio deshecho" : "Deshacer solo este cambio"}
                 onClick={() => act(["revert", c.id])}
               >
@@ -174,7 +181,7 @@ export function Collab({ p, cmd, adopt }) {
             )}
             <Button
               size="sm"
-              variant="secondary"
+              variant="ghost"
               title="Dejar el montaje como estaba tras este cambio. Se puede deshacer."
               onClick={() => act(["restore", c.id])}
             >

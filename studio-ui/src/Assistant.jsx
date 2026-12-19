@@ -266,8 +266,9 @@ export function Assistant({
         >
           {!ready && !["checking", "account", "model", "install", "browser"].includes(status.phase) && (
             <div className="offline">
-              <span>El chat de Astra necesita ChatGPT.</span>
-              <Button size="sm" onClick={connect}>
+              <ChatGPT />
+              <span>El chat necesita ChatGPT</span>
+              <Button size="sm" variant="secondary" onClick={connect}>
                 Conectar ChatGPT
               </Button>
             </div>

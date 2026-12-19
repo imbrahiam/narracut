@@ -122,6 +122,18 @@ const fmt = {
 };
 const label = (i) => i.text.replace(/^#\d+\s+/, "");
 
+// A tip may end in " · shortcut": show that part as a key chip, not descriptive text.
+const KEY_TIP = /^(?:(?:[⌘⌃⌥⇧]|Ctrl|Alt|Shift|\/)\s*)*(?:[A-Z0-9]|F\d{1,2}|[←→↑↓]|Espacio|Esc|Enter)(?:\s*\/\s*(?:[A-Z0-9]|[←→↑↓]))*$/;
+function TipText({ tip }) {
+  const at = typeof tip === "string" ? tip.lastIndexOf(" · ") : -1;
+  if (at < 0 || !KEY_TIP.test(tip.slice(at + 3))) return tip;
+  return (
+    <>
+      <span>{tip.slice(0, at)}</span>
+      <kbd>{tip.slice(at + 3)}</kbd>
+    </>
+  );
+}
 function Icon({ tip, children, ...props }) {
   return (
     <Tooltip>
@@ -130,7 +142,9 @@ function Icon({ tip, children, ...props }) {
           {children}
         </Button>
       </TooltipTrigger>
-      <TooltipContent sideOffset={5}>{tip}</TooltipContent>
+      <TooltipContent sideOffset={5}>
+        <TipText tip={tip} />
+      </TooltipContent>
     </Tooltip>
   );
 }
@@ -1257,7 +1271,9 @@ function App({ bridge }) {
                           {speedLabel(speed)}
                         </Button>
                       </TooltipTrigger>
-                      <TooltipContent sideOffset={5}>Velocidad · S</TooltipContent>
+                      <TooltipContent sideOffset={5}>
+                        <TipText tip="Velocidad · S" />
+                      </TooltipContent>
                     </Tooltip>
                   </div>
                   <div className="end">
@@ -1704,12 +1720,12 @@ function App({ bridge }) {
             if (!o) modal("");
           }}
         >
-          <DialogContent>
+          <DialogContent className={dialog === "collab" ? "sm:max-w-xl" : undefined}>
             <DialogHeader>
               <DialogTitle>
                 {
                   {
-                    auto: "Revisión automática",
+                    auto: "Astra",
                     export: "Exportar audio",
                     exports: "Exportaciones",
                     keys: "Atajos de edición",
@@ -1747,6 +1763,8 @@ function App({ bridge }) {
                   </span>
                   <span>{pending} sin analizar</span>
                 </div>
+                <div className="autoReview">
+                <h3>Revisión automática</h3>
                 <p className="explain">
                   {!total
                     ? "Primero se buscarán posibles repeticiones en el equipo. "
@@ -1803,8 +1821,9 @@ function App({ bridge }) {
                     Desactivar revisión automática
                   </Button>
                 )}
+                </div>
                 <div className="closeOut">
-                  <b>Cerrar el montaje sin revisión</b>
+                  <h3>Cerrar el montaje sin revisión</h3>
                   <p className="explain">
                     Astra escucha todo lo que sigue abierto y decide como editor del video, con
                     cortes de cualquier duración, sin que nadie revise después. Lo que una persona

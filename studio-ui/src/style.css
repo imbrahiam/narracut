@@ -1936,15 +1936,12 @@ button[data-slot="button"][data-variant="ghost"] {
   color: var(--ink);
   transition: opacity 0.14s ease;
 }
-.steps > div + div {
-  border-top: 1px solid var(--divider);
-}
 .steps > div.later {
   color: var(--muted);
 }
 .steps small {
   color: var(--muted);
-  font-size: 12px;
+  font-size: 13px;
   margin-left: auto;
 }
 .steps i {
@@ -2156,8 +2153,9 @@ button[data-slot="button"][data-variant="ghost"] {
   color: var(--sub);
 }
 .route button[aria-pressed="true"] {
-  background: var(--selected);
+  background: var(--panel);
   color: var(--ink);
+  box-shadow: inset 0 0 0 1.5px var(--review);
 }
 @media (prefers-reduced-motion: reduce) {
   .shine {
@@ -2186,11 +2184,31 @@ button[data-slot="button"][data-variant="ghost"] {
   font-size: 14px;
   padding: 6px 10px;
 }
-.projectActions kbd {
+.projectActions kbd,
+[data-slot="dropdown-menu-item"] kbd,
+[data-slot="dropdown-menu-shortcut"] {
   margin-left: auto;
   padding-left: 16px;
   color: var(--muted);
-  font: 12px Inter;
+  font: 13px Inter;
+  letter-spacing: 0;
+  text-align: right;
+}
+/* Tooltip: label on the left, shortcut as a quiet key chip on the right. */
+[data-slot="tooltip-content"] {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+}
+[data-slot="tooltip-content"] kbd {
+  padding: 1px 6px;
+  border-radius: 5px;
+  background: color-mix(in srgb, var(--canvas) 18%, transparent);
+  color: inherit;
+  opacity: 0.8;
+  font: 12px/18px Inter, sans-serif;
+  letter-spacing: 0;
 }
 .commandList button {
   font-size: 14px;
@@ -2324,17 +2342,30 @@ button[data-slot="button"][data-variant="ghost"] {
 /* Astra dialog: closing the montage without review, set apart from the automatic review. */
 /* ChatGPT is optional: a quiet way past the connection screen, and a prompt in the chat. */
 .skipChatGPT {
-  margin-top: 4px;
+  margin-top: 8px;
   color: var(--sub);
+  font-size: 13px;
 }
 .composer .offline {
   display: flex;
   align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 2px 2px 10px;
+  gap: 10px;
+  padding: 4px 4px 10px;
   color: var(--sub);
-  font-size: 14px;
+  font-size: 13px;
+}
+.composer .offline > svg {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  color: var(--muted);
+}
+.composer .offline > span {
+  flex: 1;
+  min-width: 0;
+}
+.composer .offline button {
+  flex: none;
 }
 .syncState.off svg {
   color: var(--cut);
@@ -2353,9 +2384,8 @@ button[data-slot="button"][data-variant="ghost"] {
   padding: 8px 8px 8px 14px;
   border-radius: var(--radius-pill);
   background: var(--panel);
-  border: 1px solid var(--line);
   box-shadow: 0 6px 24px rgb(0 0 0 / 0.18);
-  font-size: 14px;
+  font-size: 13px;
   color: var(--ink);
 }
 .updateReady > svg {
@@ -2363,46 +2393,61 @@ button[data-slot="button"][data-variant="ghost"] {
   height: 16px;
   color: var(--review);
 }
+.autoReview,
 .closeOut {
   display: grid;
   gap: 10px;
-  margin-top: 6px;
-  padding-top: 14px;
-  border-top: 1px solid var(--divider);
 }
-.closeOut b {
+.closeOut {
+  margin-top: 6px;
+  padding: 14px;
+  border-radius: var(--radius-row);
+  background: var(--rail);
+}
+.autoReview h3,
+.closeOut h3 {
   font-size: 14px;
   font-weight: 560;
+  color: var(--ink);
+}
+.closeOut .route {
+  background: var(--panel);
 }
 .processStep .detail {
   display: block;
-  margin-top: 4px;
+  margin-top: 2px;
+  line-height: 1.5;
   color: var(--muted);
   font-size: 13px;
 }
 .collab {
   display: grid;
-  gap: 12px;
+  gap: 14px;
 }
 .collab label {
   display: grid;
-  gap: 4px;
+  gap: 6px;
   font-size: 13px;
   color: var(--sub);
 }
 .collab input {
-  height: 32px;
+  height: 34px;
   padding: 0 10px;
   border: 1px solid var(--line);
   border-radius: var(--radius-row);
   background: var(--panel);
   color: var(--ink);
+  font-size: 13px;
 }
-/* Internet sync: one row, icon left, state, action right. */
+.collab small {
+  color: var(--muted);
+  font-size: 13px;
+}
+/* Internet sync: icon left, state, action right. */
 .collab .sync {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 12px;
   padding: 10px 12px;
   border-radius: var(--radius-row);
   background: var(--rail);
@@ -2424,32 +2469,57 @@ button[data-slot="button"][data-variant="ghost"] {
   gap: 2px;
 }
 .collab .sync b {
-  font-size: 14px;
+  font-size: 13px;
   font-weight: 560;
+  color: var(--ink);
 }
 .collab .sync small {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
+.collab .sync input {
+  background: var(--panel);
+}
+/* People: avatar, name and changes on the left, their part on the right. */
 .collab .people {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-.collab .people span {
   display: grid;
-  padding: 6px 10px;
+  gap: 2px;
+}
+.collab .people > div,
+.collab .history > div {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 6px 8px;
   border-radius: var(--radius-row);
+}
+.collab .people > div > span:not(.avatar),
+.collab .history > div > div {
+  display: grid;
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+}
+.collab .people b,
+.collab .history b {
+  font-weight: 540;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collab .people small,
+.collab .history small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.collab .people .part {
+  flex: none;
+  padding: 3px 10px;
+  border-radius: var(--radius-pill);
   background: var(--rail);
-  font-size: 13px;
-}
-.collab .people span.me {
-  outline: 1px solid var(--primary);
-}
-.collab small {
-  color: var(--muted);
-  font-size: 13px;
 }
 .collab .warn {
   display: flex;
@@ -2463,26 +2533,23 @@ button[data-slot="button"][data-variant="ghost"] {
 }
 .collab .history {
   display: grid;
-  gap: 4px;
-  max-height: 45vh;
+  gap: 2px;
+  max-height: 40vh;
   overflow: auto;
 }
-.collab .history > div {
-  display: flex;
-  gap: 6px;
-  align-items: center;
-  padding: 6px 8px;
-  border-radius: var(--radius-row);
+.collab .history > div:hover {
+  background: var(--hover);
 }
-.collab .history > div > div {
-  display: grid;
-  flex: 1;
-  min-width: 0;
-  font-size: 13px;
+.collab .history > div > button {
+  flex: none;
+  color: var(--sub);
 }
 .collab .history .undone b {
   text-decoration: line-through;
   color: var(--muted);
+}
+.collab .history .undone .avatar {
+  opacity: 0.5;
 }
 .collab .history .conflict {
   background: color-mix(in srgb, var(--cut) 8%, transparent);
