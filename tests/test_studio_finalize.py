@@ -96,6 +96,28 @@ class FinalizeTests(unittest.TestCase):
         applied = [a["accion"] for r in report["rounds"] for a in r["applied"]]
         self.assertEqual(applied, ["cortar", "restaurar"])
 
+    def test_decided_cut_takes_the_remains_next_to_an_earlier_cut(self):
+        p = finalize.share(self.root, Project(self.root))
+        p.change(0, 26000, False)  # most of words 0..1 is gone already
+        # Astra decides words 0..1 go: only the rest of that range is still heard.
+        cut = {**KEEP, "accion": "cortar", "cortes": [{"desde": 0, "hasta": 1}]}
+        with patch.object(triage.astra, "request", side_effect=[cut] + [KEEP] * 5), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            report = finalize.run(self.root, workers=1, log=lambda m: None, decide=True)
+        p = finalize.share(self.root, Project(self.root))
+        self.assertEqual(p.spans[0][0], 31520)  # the remains were cut
+        self.assertEqual(report["open"], [])
+
+    def test_a_decided_edit_already_done_counts_as_resolved(self):
+        p = finalize.share(self.root, Project(self.root))
+        p.change(0, 31520, False)  # exactly what Astra will ask for
+        cut = {**KEEP, "accion": "cortar", "cortes": [{"desde": 0, "hasta": 1}]}
+        with patch.object(triage.astra, "request", return_value=cut), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+            report = finalize.run(self.root, workers=1, log=lambda m: None, decide=True)
+        self.assertEqual(report["open"], [])
+        self.assertTrue(triage.cached(finalize.share(self.root, Project(self.root)), 0)["auto"])
+
     def test_a_pause_past_the_last_word_is_ignored(self):
         listed = [[0, 100, "a"], [200, 300, "b"]]
         self.assertEqual(triage.cuts({"cortes": [{"hueco": 1}]}, listed, 16000), [])

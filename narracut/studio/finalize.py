@@ -104,7 +104,8 @@ def accept(p, rounds, decide=False):
         result = triage.cached(p, i)
         if not result or (result.get("certeza") == "baja" and not result.get("decidido")):
             continue
-        edits = triage.outside(p, triage.suggested(p, i, result))
+        decided = decide and result.get("decidido") is True
+        edits = triage.outside(p, triage.suggested(p, i, result, partial=decided))
         keep = result["accion"] == "restaurar"
         history = p.astra.get(str(i), [])
         if not keep:
@@ -218,7 +219,7 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
         report["status"] = "pausado"
         report["paused"] = str(exc)
         log(f"pausado: {exc}. Lo escuchado queda guardado; vuelve a ejecutar para seguir.")
-    return close(root, p, report, log)
+    return close(root, p, report, log, decide)
 
 
 def passes(root, p, report, rounds, workers, use_story, log, decide=False):
@@ -259,8 +260,16 @@ def passes(root, p, report, rounds, workers, use_story, log, decide=False):
     return p
 
 
-def close(root, p, report, log):
+def close(root, p, report, log, decide=False):
     p.merge()
+    if decide:
+        # A decided edit with nothing left to do on the current audio is resolved.
+        for i in range(len(p.queue)):
+            result = triage.cached(p, i)
+            if (str(i) not in p.checked and result and not result["auto"]
+                    and result.get("decidido") and result["accion"] in ("cortar", "restaurar")
+                    and not triage.outside(p, triage.suggested(p, i, result, partial=True))):
+                triage.resolve(p, i)
     final = triage.results(p)
     left = [
         {"index": i, "a": round(p.queue[i][0] / p.rate, 2), "accion": r and r["accion"],

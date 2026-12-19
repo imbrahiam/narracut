@@ -67,8 +67,10 @@ def words(p):
 AUTOMATIC_LONGEST = 2.5  # seconds; longer suggested cuts always go to a person
 
 
-def suggested(p, i, result):
-    """The exact cuts a verdict proposes for review `i` that still remove kept audio."""
+def suggested(p, i, result, partial=False):
+    """The exact cuts a verdict proposes for review `i` that still remove kept audio.
+    With `partial`, also a range that is only partly still to do: a decided cut over the
+    remains next to an earlier cut, a decided restore over half-recovered words."""
     if not result or result.get("accion") not in ("cortar", "restaurar") or result.get("stale"):
         return []
     restore = result["accion"] == "restaurar"
@@ -78,7 +80,9 @@ def suggested(p, i, result):
         a, b = max(l, int(a)), min(r, int(b))
         kept = kept_between(p.spans, a, b)
         # Still to do: a cut over mostly kept audio, a restore over mostly removed audio.
-        if b > a and (kept * 2 < b - a if restore else kept * 2 >= b - a):
+        todo = (b - a - kept) if restore else kept
+        if b > a and (todo >= round(0.04 * p.rate) if partial else
+                      (kept * 2 < b - a if restore else kept * 2 >= b - a)):
             cuts.append((a, b))
     return cuts
 
@@ -217,8 +221,21 @@ def verdict(data):
         **data,
         # A decided verdict is final: keeping is resolved whatever the certainty.
         "auto": data["accion"] == "mantener"
-        and (data.get("decidido") is True or (data["certeza"] == "alta" and data.get("duda") is False)),
+        and (data.get("decidido") is True or (data["certeza"] == "alta" and data.get("duda") is False))
+        # A decided edit already carried out on exactly this audio.
+        or data.get("resuelto") is True,
     }
+
+
+def resolve(p, i):
+    """Mark review `i`'s decided verdict as carried out, for this exact audio only: the
+    file is keyed by the clip's signature, so any later change hears it again."""
+    path = file(p, i)
+    data = json.loads(path.read_text(encoding="utf8"))
+    data["resuelto"] = True
+    with NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+        json.dump(data, tmp)
+    Path(tmp.name).replace(path)
 
 
 def settled(p, i, decide=False):
