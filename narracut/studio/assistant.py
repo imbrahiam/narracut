@@ -128,11 +128,10 @@ class Assistant(QObject):
             self.status("missing")
             return
         if self.client.account != "chatgpt":
-            if action != "login" and "login" in self.repaired:
+            # ChatGPT is optional: without a session Sona works and offers to connect.
+            if action != "login":
                 self.status("login")
                 return
-            # No usable session on this machine: open the sign-in once by itself.
-            self.repaired.add("login")
             self.status("browser")
             self.client.authenticate(self.oauth, self.stop)
         self.status("model")

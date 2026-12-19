@@ -2298,6 +2298,20 @@ button[data-slot="button"][data-variant="ghost"] {
 
 /* Collaboration dialog */
 /* Astra dialog: closing the montage without review, set apart from the automatic review. */
+/* ChatGPT is optional: a quiet way past the connection screen, and a prompt in the chat. */
+.skipChatGPT {
+  margin-top: 4px;
+  color: var(--sub);
+}
+.composer .offline {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 2px 2px 10px;
+  color: var(--sub);
+  font-size: 14px;
+}
 .closeOut {
   display: grid;
   gap: 10px;

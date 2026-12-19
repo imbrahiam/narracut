@@ -107,6 +107,7 @@ export function Assistant({
   status,
   setStatus,
   reviewing,
+  connect,
 }) {
   const [changing, switching] = useState(false),
     [messages, history] = useState([]),
@@ -263,6 +264,14 @@ export function Assistant({
               input.current?.focus();
           }}
         >
+          {!ready && !["checking", "account", "model", "install", "browser"].includes(status.phase) && (
+            <div className="offline">
+              <span>El chat de Astra necesita ChatGPT.</span>
+              <Button size="sm" onClick={connect}>
+                Conectar ChatGPT
+              </Button>
+            </div>
+          )}
           <textarea
             ref={input}
             aria-label="Mensaje para ChatGPT"
@@ -353,7 +362,7 @@ export function Assistant({
   );
 }
 
-export function ConnectionScreen({ status, cmd }) {
+export function ConnectionScreen({ status, cmd, skip }) {
   const { phase, version, detail, model, progress } = status;
   const index = phases[phase] ?? (version ? 1 : 0);
   const action = (name) => cmd("assistant", [name]);
@@ -464,6 +473,11 @@ export function ConnectionScreen({ status, cmd }) {
               </Button>
             )}
           </div>
+        )}
+        {skip && phase !== "ready" && (
+          <Button variant="ghost" className="skipChatGPT" onClick={skip}>
+            Continuar sin ChatGPT
+          </Button>
         )}
       </div>
     </main>

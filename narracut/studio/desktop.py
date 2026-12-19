@@ -1264,14 +1264,6 @@ class Bridge(QObject):
             if name == "assistant":
                 self.assistant.action(args)
                 return "true"
-            if (
-                self.view
-                and self.assistant.phase != "ready"
-                and name in ("recent", "open")
-            ):
-                raise ValueError(
-                    "Completa la conexión con ChatGPT antes de abrir un proyecto."
-                )
             if self.loader and name not in (
                 "state",
                 "library",

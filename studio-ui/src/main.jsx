@@ -266,11 +266,17 @@ function App({ bridge }) {
   const [connection, setConnection] = useState({ phase: "idle" }),
     [viaChatGPT, via] = useState(false);
   const connected = connection.phase === "ready";
-  function checkConnection() {
-    reset();
-    show("");
-    palette("");
-    cmd("assistant", ["check"]);
+  // ChatGPT is optional: Sona opens and edits without it; Astra and the chat ask for it.
+  const [skipped, skip] = useState(() => localStorage.getItem("sona.sinChatGPT") === "1");
+  const entered = connected || skipped;
+  function goWithout() {
+    localStorage.setItem("sona.sinChatGPT", "1");
+    skip(true);
+  }
+  function connect() {
+    localStorage.removeItem("sona.sinChatGPT");
+    skip(false);
+    cmd("assistant", [connection.phase === "login" ? "login" : "check"]);
   }
   const { preference, theme, changeTheme } = useTheme(bridge);
   const [p, set] = useState(null),
@@ -901,7 +907,7 @@ function App({ bridge }) {
   }
   useEffect(() => {
     const key = (e) => {
-      if (!connected || opening) return;
+      if (!entered || opening) return;
       if (!dialog && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         openSearch("all");
@@ -1040,16 +1046,19 @@ function App({ bridge }) {
       </DropdownMenuContent>
     </DropdownMenu>
   );
-  if (loading) return <ConnectionScreen status={connection} cmd={cmd} />;
+  if (loading && !skipped)
+    return <ConnectionScreen status={connection} cmd={cmd} skip={goWithout} />;
   return (
     <TooltipProvider delayDuration={320}>
-      {!connected && <ConnectionScreen status={connection} cmd={cmd} />}
+      {!entered && <ConnectionScreen status={connection} cmd={cmd} skip={goWithout} />}
       <Home
         opening={opening}
         assistant={{
           reviewing,
           status: connection,
           setStatus: setConnection,
+          entered,
+          connect,
         }}
         commands={{
           scope,
@@ -1095,7 +1104,7 @@ function App({ bridge }) {
                 rows={pipeline}
                 reviewing={reviewing}
                 pause={autoBtn}
-                dialog={dialog || scope || !connected}
+                dialog={dialog || scope || !entered}
               />
 
               <Icon tip="Buscar · ⌘ / Ctrl K" onClick={() => openSearch("all")}>
@@ -1652,7 +1661,7 @@ function App({ bridge }) {
           </>
         )}
       </Home>
-      {connected && p && (
+      {entered && p && (
         <Dialog
           open={!!dialog}
           onOpenChange={(o) => {
@@ -1737,7 +1746,7 @@ function App({ bridge }) {
                   </p>
                 )}
                 {viaChatGPT && (!connected || !connection.audio) ? (
-                  <Button onClick={checkConnection}>Comprobar ChatGPT</Button>
+                  <Button onClick={connect}>Conectar ChatGPT</Button>
                 ) : p.auto &&
                   viaChatGPT === p.chatgpt &&
                   !pending &&

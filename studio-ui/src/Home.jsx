@@ -177,7 +177,7 @@ export function Home({
   };
   return (
     <div
-      hidden={assistant.status.phase !== "ready"}
+      hidden={!assistant.entered}
       className={
         "library" +
         (opening ? " loadingProject" : editing ? " editing" : "") +
@@ -192,7 +192,7 @@ export function Home({
           cmd("drag");
       }}
     >
-      {assistant.status.phase === "ready" && !opening && commands.scope && (
+      {assistant.entered && !opening && commands.scope && (
         <Commands
           key={commands.scope}
           {...commands}
