@@ -107,6 +107,7 @@ export function Timeline({
     drag = useRef(),
     [preview, previewEdge] = useState(null),
     nav = useRef(),
+    pan = useRef(),
     [dragging, setDragging] = useState(false),
     [width, resize] = useState(0);
   const [l, r] = view,
@@ -317,7 +318,9 @@ export function Timeline({
       free: !!d.free,
     });
   }
-  function clearDrag() {
+  function clearDrag(e) {
+    if (pan.current && e?.currentTarget) e.currentTarget.style.cursor = "crosshair";
+    pan.current = null;
     drag.current = null;
     previewEdge(null);
   }
@@ -436,7 +439,17 @@ export function Timeline({
         })}
         <canvas
           ref={ref}
+          onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no autoscroll
+          onAuxClick={(e) => e.button === 1 && e.preventDefault()}
           onPointerDown={(e) => {
+            if (e.button === 1) {
+              // Middle button: grab the audio and drag it, like a hand.
+              e.preventDefault();
+              e.currentTarget.setPointerCapture(e.pointerId);
+              pan.current = { x: e.clientX, view: [l, r], pointer: e.pointerId };
+              e.currentTarget.style.cursor = "grabbing";
+              return;
+            }
             if (e.button || !e.isPrimary) return;
             e.currentTarget.setPointerCapture(e.pointerId);
             const t = frame(e);
@@ -451,6 +464,17 @@ export function Timeline({
             } else select(part ? part.slice(0, 2) : [t, t]);
           }}
           onPointerMove={(e) => {
+            const h = pan.current;
+            if (h && h.pointer === e.pointerId) {
+              const [a, b] = h.view, size = b - a;
+              const left = clamp(
+                Math.round(a - ((e.clientX - h.x) / Math.max(width, 1)) * size),
+                0,
+                p.frames - size,
+              );
+              setView((v) => (v[0] === left ? v : [left, left + size]));
+              return;
+            }
             const d = drag.current;
             if (d?.edge) {
               if (d.pointer === e.pointerId)
@@ -470,6 +494,11 @@ export function Timeline({
             }
           }}
           onPointerUp={(e) => {
+            if (pan.current?.pointer === e.pointerId) {
+              pan.current = null;
+              e.currentTarget.style.cursor = "crosshair";
+              return;
+            }
             const d = drag.current;
             if (!d || !e.isPrimary) return;
             clearDrag();
