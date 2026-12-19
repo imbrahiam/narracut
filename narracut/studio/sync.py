@@ -22,8 +22,10 @@ from pathlib import Path
 from . import collab
 
 CONFIG = "sincronizar.json"
-PROJECT = ("pendientes.csv", "palabras.json", "draft/plan.json",
+PROJECT = ("pendientes.csv", "palabras.json", "draft/plan.json", "draft/raw.json",
            "colaboracion/reparto.json", "colaboracion/LEEME.txt")
+RAW = "draft/raw.json"  # shared without the raw's path: each machine locates its own copy
+TRAINING = "entrenamiento"  # final montages, gathered from every machine to retrain
 DEFINING = ("pendientes.csv", "palabras.json", "draft/plan.json")  # change the project's key
 INTERVAL = 3  # seconds between syncs while a project is open
 GROWING = (".jsonl", ".escuchas")  # append-only: change logs and shared Astra verdicts
@@ -109,8 +111,17 @@ class SyncError(OSError):
         self.code = code
 
 
+def shared_raw(body):
+    """raw.json as the relay keeps it: the digest that identifies the raw, not where it is."""
+    data = json.loads(body)
+    data["source"] = Path(data.get("source", "")).name
+    return json.dumps(data, indent=2).encode()
+
+
 def local_files(root):
     out = {name for name in PROJECT if (root / name).is_file()}
+    if (root / TRAINING).is_dir():
+        out |= {f"{TRAINING}/{p.name}" for p in (root / TRAINING).glob("*.json")}
     folder = root / collab.FOLDER
     if folder.is_dir():
         for path in folder.iterdir():
@@ -142,6 +153,26 @@ def step(root, config, relay=None, device=None):
         path = root / name
         mine = path.read_bytes() if path.is_file() else None
         theirs = remote.get(name)
+        if name == RAW:
+            # The host shares it without its own path; a machine that has one keeps it.
+            if config.get("host") and mine is not None:
+                body = shared_raw(mine)
+                if not theirs or digest(body) != theirs["sha"]:
+                    relay.put(name, body)
+                    done["up"].append(name)
+            elif mine is None and theirs is not None:
+                store(path, relay.get(name))
+                done["down"].append(name)
+            continue
+        if name.startswith(TRAINING + "/"):
+            # Snapshots never change once written: whoever lacks one gets it.
+            if mine is not None and theirs is None:
+                relay.put(name, mine)
+                done["up"].append(name)
+            elif mine is None and theirs is not None:
+                store(path, relay.get(name))
+                done["down"].append(name)
+            continue
         if mine is not None and theirs and digest(mine) == theirs["sha"]:
             continue
         if name.endswith(GROWING):

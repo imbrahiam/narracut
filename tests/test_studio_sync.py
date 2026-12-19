@@ -68,6 +68,27 @@ class SyncThroughRelay(unittest.TestCase):
             relay_.append("colaboracion/Astra.escuchas", 13, b"x\n")
         self.assertEqual(caught.exception.code, 409)
 
+    def test_raw_travels_without_its_path_and_training_snapshots_are_gathered(self):
+        (self.host / "draft").mkdir()
+        raw = {"source": "/Users/brahiam/obra/extraido/input.wav", "source_sha256": "abc", "frames": 10}
+        (self.host / "draft" / "raw.json").write_text(json.dumps(raw))
+        (self.host / "entrenamiento").mkdir()
+        (self.host / "entrenamiento" / "20261219-mac.json").write_text('{"spans": []}')
+        sync.step(self.host, self.config, device="Mac")
+        sync.join(self.guest, f"{self.url}#{self.token}")
+        shared = json.loads((self.guest / "draft" / "raw.json").read_text())
+        self.assertEqual(shared["source"], "input.wav")  # no host path: the guest locates its own
+        self.assertEqual(shared["source_sha256"], "abc")
+        self.assertTrue((self.guest / "entrenamiento" / "20261219-mac.json").exists())
+        # The guest's own located raw is never replaced, and its snapshots go up.
+        (self.guest / "draft" / "raw.json").write_text(json.dumps({**raw, "source": "C:/crudo.wav"}))
+        (self.guest / "entrenamiento" / "20261220-pc.json").write_text('{"spans": [[0, 5]]}')
+        sync.step(self.guest, sync.read_config(self.guest), device="PC")
+        self.assertEqual(json.loads((self.guest / "draft" / "raw.json").read_text())["source"], "C:/crudo.wav")
+        sync.step(self.host, self.config, device="Mac")
+        self.assertTrue((self.host / "entrenamiento" / "20261220-pc.json").exists())
+        self.assertEqual(json.loads((self.host / "draft" / "raw.json").read_text())["source"], raw["source"])
+
     def test_a_log_is_never_overwritten(self):
         sync.step(self.host, self.config, device="Mac")
         other = sync.Relay(self.url, self.token)
@@ -85,7 +106,7 @@ class SyncThroughRelay(unittest.TestCase):
             sync.Relay(self.url, "x" * 43).files()
         self.assertEqual(caught.exception.code, 401)
         with self.assertRaises(sync.SyncError) as caught:
-            sync.Relay(self.url, self.token).put("draft/raw.json", b"{}")
+            sync.Relay(self.url, self.token).put("draft/edit.wav", b"RIFF")  # audio never goes up
         self.assertEqual(caught.exception.code, 404)
         with self.assertRaises(ValueError):
             sync.parse_code("sona.brahiam.com")

@@ -87,8 +87,12 @@ def run(project, units_path, out):
         # montage folder in `origin` and stops updating studio.json.
         session = project
         studio = json.loads(session.read_text())
-        root = Path(studio["origin"])
-        root = root.parent if root.name == "draft" else root
+        if "exported" in studio and project.parent.name == "entrenamiento":
+            # A montage Sona kept when it was exported, from this or another machine.
+            root = project.parent.parent
+        else:
+            root = Path(studio["origin"])
+            root = root.parent if root.name == "draft" else root
     else:
         root = project
         session = root / "studio.json"
@@ -98,7 +102,8 @@ def run(project, units_path, out):
     base = [tuple(s) for s in plan["spans"]]
     from narracut.studio import collab
 
-    shared = collab.load(root, studio.get("key"), base)
+    # An exported snapshot is that version of the montage, not today's shared state.
+    shared = None if "exported" in studio else collab.load(root, studio.get("key"), base)
     if shared is not None:
         # Several people edited it: their merged history is the montage.
         studio = {**studio, "spans": shared["spans"], "checked": shared["checked"],
@@ -141,7 +146,8 @@ def run(project, units_path, out):
 
 if __name__ == "__main__":
     a = argparse.ArgumentParser(description=__doc__)
-    a.add_argument("project", type=Path, help="Sona project folder, its studio.json or a .ncut session")
+    a.add_argument("project", type=Path,
+                   help="Sona project folder, its studio.json, a .ncut session or a snapshot in entrenamiento/")
     a.add_argument("units", type=Path, help="features.npz of the same recording")
     a.add_argument("out", type=Path)
     args = a.parse_args()

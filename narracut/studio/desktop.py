@@ -294,6 +294,9 @@ class Bridge(QObject):
                 self.sync_status["error"] = done
             if self.sync_status["error"] != was:
                 self.send("state", self.state())
+            if isinstance(done, dict):
+                self.sync_status["moved"] = len(done["up"]) + len(done["down"])
+            self.send("sync", self.sync_state())
         if self.sync_thread is not None and self.sync_thread.is_alive():
             return
         if time.time() - self.sync_at < sync.INTERVAL:
@@ -834,6 +837,66 @@ class Bridge(QObject):
         if self.sender() == self.worker:
             self.failure = msg
 
+    def keep_for_training(self):
+        """Every exported montage becomes training material: a snapshot of the final
+        state (who cut what, what Astra did) in the project's entrenamiento/ folder,
+        which the relay gathers from every machine. narracut.learning.corrections turns
+        it into labels; only what a person changed or confirmed counts as one."""
+        p, root = self.p, self.sync_root()
+        if root is None or p.manual:
+            return
+        folder = root / sync.TRAINING
+        stamp = time.strftime("%Y%m%d-%H%M%S")
+        who = collab.slug(p.collab.author) if p.collab else "local"
+        data = {
+            "key": p.key,
+            "source_sha256": getattr(p, "sha", None),
+            "rate": p.rate,
+            "frames": p.total,
+            "base": p.base,
+            "spans": p.spans,
+            "checked": p.checked,
+            "breaths": p.breaths,
+            "astra": p.astra,
+            "queue": [list(q[:3]) for q in p.queue],
+            "people": p.collab.people() if p.collab else [],
+            "exported": stamp,
+            "by": who,
+        }
+        try:
+            folder.mkdir(exist_ok=True)
+            out = folder / f"{stamp}-{who}.json"
+            tmp = out.with_suffix(".tmp")
+            tmp.write_text(json.dumps(data), encoding="utf-8")
+            tmp.replace(out)
+        except OSError as exc:
+            self.send("error", f"No se guardó el montaje para entrenar: {exc}")
+
+    def join_with_code(self, args):
+        """Join a shared montage from its invitation only: pick an empty folder, take the
+        project from the relay, then locate this machine's copy of the raw."""
+        code, name = (list(args) + [None])[:2]
+        if not isinstance(code, str):
+            raise ValueError("Pega el código de sincronización.")
+        sync.parse_code(code)
+        if self.worker or self.loader:
+            raise ValueError("Espera a que termine la tarea en curso.")
+        folder = QFileDialog.getExistingDirectory(self.view, "Carpeta para el montaje compartido")
+        if not folder:
+            return None
+        root = Path(folder)
+        if any(root.iterdir()) and not (root / "pendientes.csv").is_file():
+            root = root / "montaje-compartido"
+            root.mkdir(exist_ok=True)
+        if name:
+            collab.save_name(name)
+        (root / collab.FOLDER).mkdir(parents=True, exist_ok=True)
+        sync.join(root, code)
+        if not (root / "draft" / "raw.json").is_file():
+            raise ValueError("El servidor aún no tiene el proyecto completo; pide al anfitrión que abra Sona.")
+        self.open_project(str(root))  # asks for the raw if its path is not on this machine
+        return None
+
     LISTENERS = {"astra": None, "gemini": "gemini-4-hydrogen-xhigh"}
 
     def close_with_astra(self, listener):
@@ -938,6 +1001,7 @@ class Bridge(QObject):
                 self.stop()
                 self.exports.insert(0, self.result)
                 self.persist()
+                self.keep_for_training()
             if name == "finalize" and self.result:
                 report = self.result
                 self.send(
@@ -1387,6 +1451,9 @@ class Bridge(QObject):
                 found = self.collaboration(args)
                 if found is not None:
                     return json.dumps(found)
+            elif name == "joinCode":
+                self.join_with_code(args)
+                return "null"
             elif name == "sync":
                 if self.sync_command(args) is None and args[0] == "join":
                     return "null"  # the project reopens with the shared files

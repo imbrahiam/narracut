@@ -432,7 +432,7 @@ En Ejecutor hay 538 huecos cortados y 141 conservados con etiqueta. Con validaci
 
 ### Correcciones en Sona
 
-`corrections` convierte un proyecto revisado en etiquetas para `--human`. Solo cuentan los audios cortados o restaurados por una persona, los bordes movidos y los avisos confirmados. Se clasifican como `remove`, `restore`, `start_later`, `end_earlier`, `start_earlier`, `end_later` y `confirm`. Las decisiones automáticas y los veredictos de Astra quedan como desconocidos. Se calculan desde el estado guardado, así que deshacer y rehacer quedan reflejados.
+`corrections` convierte un proyecto revisado en etiquetas para `--human`. Cada vez que se exporta un montaje, Sona guarda una foto del estado final en `entrenamiento/<fecha>-<persona>.json` del proyecto, y el servidor de colaboración la reúne desde todos los equipos. Pasa esa foto en lugar del proyecto para sacar las etiquetas de esa versión: `.venv/bin/python -m narracut.learning.corrections PROYECTO/entrenamiento/20261220-153000-brahiam.json PROYECTO/features/features.npz correcciones.json`. Solo cuentan los audios cortados o restaurados por una persona, los bordes movidos y los avisos confirmados. Se clasifican como `remove`, `restore`, `start_later`, `end_earlier`, `start_earlier`, `end_later` y `confirm`. Las decisiones automáticas y los veredictos de Astra quedan como desconocidos. Se calculan desde el estado guardado, así que deshacer y rehacer quedan reflejados.
 
 ```sh
 .venv/bin/python -m narracut.learning.corrections PROYECTO work/learning/obra/features.npz correcciones.json

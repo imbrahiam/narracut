@@ -19,7 +19,16 @@ import {
   Ellipsis,
   X,
   Library,
+  CloudDownload,
 } from "lucide-react";
+import { Button } from "./components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogHeader,
+  DialogTitle,
+  DialogDescription,
+} from "./components/ui/dialog";
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -94,6 +103,9 @@ export function Home({
   const editing = !!project;
   const [rows, setRows] = useState([]),
     [me, setMe] = useState(""),
+    [joining, setJoining] = useState(false),
+    [code, setCode] = useState(""),
+    [joinName, setJoinName] = useState(""),
     [collapsed, collapse] = useState(false);
   // Who is using Sona here: the collaboration name, or the account name until one is saved.
   useEffect(() => {
@@ -251,6 +263,16 @@ export function Home({
           <Folder />
           Abrir montaje
         </button>
+        <button
+          className="navItem"
+          onClick={() => {
+            setJoinName(me);
+            setJoining(true);
+          }}
+        >
+          <CloudDownload />
+          Unirse con código
+        </button>
         <h2>Recientes</h2>
         <div className="recentList">
           {rows.map((r) => (
@@ -307,6 +329,42 @@ export function Home({
           <Theme {...{ theme, change }} />
         </div>
       </nav>
+      <Dialog open={joining} onOpenChange={setJoining}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unirse a un montaje</DialogTitle>
+            <DialogDescription>
+              Pega el código que te pasaron y elige una carpeta. Sona baja el proyecto y te pide
+              tu copia del audio original.
+            </DialogDescription>
+          </DialogHeader>
+          <form
+            className="collab"
+            onSubmit={(e) => {
+              e.preventDefault();
+              setJoining(false);
+              cmd("joinCode", [code.trim(), joinName.trim() || null]);
+            }}
+          >
+            <label>
+              Tu nombre
+              <input value={joinName} maxLength={40} onChange={(e) => setJoinName(e.target.value)} />
+            </label>
+            <label>
+              Código
+              <input
+                value={code}
+                placeholder="https://sona.brahiam.com#…"
+                onChange={(e) => setCode(e.target.value)}
+              />
+            </label>
+            <Button type="submit" disabled={!code.includes("#") || !joinName.trim()}>
+              <CloudDownload />
+              Elegir carpeta y unirse
+            </Button>
+          </form>
+        </DialogContent>
+      </Dialog>
       {opening && (
         <Opening
           {...opening}

@@ -21,7 +21,8 @@ from urllib.parse import unquote
 
 DATA = Path(os.environ.get("SONA_RELAY_DATA", "/data"))
 NAMES = re.compile(
-    r"(pendientes\.csv|palabras\.json|draft/plan\.json|colaboracion/(reparto\.json|LEEME\.txt"
+    r"(pendientes\.csv|palabras\.json|draft/plan\.json|draft/raw\.json|entrenamiento/[\w .-]{1,120}\.json"
+    r"|colaboracion/(reparto\.json|LEEME\.txt"
     r"|[\w .-]{1,80}\.jsonl|[\w .-]{1,80}\.escuchas|[\w .-]{1,160}\.presence\.json))",
     re.UNICODE,
 )
@@ -42,13 +43,20 @@ def create():
     return token
 
 
+_digests = {}  # path -> (mtime_ns, size, sha): a listing only reads files that changed
+
+
 def listing(space):
     out = {}
     for path in sorted(space.rglob("*")):
         name = path.relative_to(space).as_posix()
         if path.is_file() and NAMES.fullmatch(name):
-            body = path.read_bytes()
-            out[name] = {"sha": hashlib.sha256(body).hexdigest(), "size": len(body)}
+            stat = path.stat()
+            known = _digests.get(path)
+            if not known or known[:2] != (stat.st_mtime_ns, stat.st_size):
+                known = (stat.st_mtime_ns, stat.st_size, hashlib.sha256(path.read_bytes()).hexdigest())
+                _digests[path] = known
+            out[name] = {"sha": known[2], "size": known[1]}
     return out
 
 

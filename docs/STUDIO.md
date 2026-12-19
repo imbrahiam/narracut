@@ -75,6 +75,10 @@ Lo que Astra ya escuchó también viaja: cada equipo anota sus veredictos en `co
 
 El servidor es el punto central: cada equipo se sincroniza con él, no con los otros, así que no hace falta que estén encendidos a la vez. `finalize` también se sincroniza por su cuenta cada 15 s mientras trabaja y al terminar, y publica la cola si la revisión de trama la cambió, así que no hace falta tener Sona abierta en el equipo donde corre.
 
+Para unirse basta el código y una copia del audio original. En el panel de proyectos, **Unirse con código** pide tu nombre, el código y una carpeta, baja el proyecto entero (cola, plan, palabras, registros, veredictos y `draft/raw.json` sin la ruta del anfitrión) y te pide localizar el audio, del que comprueba la huella. La nube de la cabecera muestra si Sona está al día, si sube o baja cambios, o si no puede sincronizar. El servidor guarda solo texto, unos pocos MB por proyecto, y nunca audio.
+
+Cada exportación deja una foto del montaje final en `entrenamiento/`, que también se reúne en el servidor, para seguir entrenando el modelo de cortes con lo que cada uno terminó (ver `docs/LEARNING.md`).
+
 Cada equipo guarda la dirección y la clave en `sincronizar.json`, en la raíz del montaje, que nunca se sincroniza. En Colaboración, **Copiar código** da la invitación (`https://sona.brahiam.com#clave`); la otra persona abre su copia del montaje, escribe su nombre, pega el código y pulsa **Unirse**. Para un proyecto nuevo, crea su espacio con `ssh server 'docker exec sona-relay python /app/relay.py create'` y escribe la configuración del anfitrión con `sync.write_config(carpeta, "https://sona.brahiam.com", clave, True)`.
 
 ### Preparar otro equipo (o darle las instrucciones a su agente)

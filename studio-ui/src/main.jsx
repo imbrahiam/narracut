@@ -41,6 +41,9 @@ import {
   Keyboard,
   Users,
   Expand,
+  Cloud,
+  CloudOff,
+  RefreshCw,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import {
@@ -307,6 +310,7 @@ function App({ bridge }) {
     [overview, index] = useState([]),
     [peers, setPeers] = useState([]),
     [listener, setListener] = useState("astra"),
+    [syncInfo, setSyncInfo] = useState(null),
     [progress, report] = useState(0),
     [loading, busy] = useState(true);
   const last = useRef(),
@@ -564,6 +568,7 @@ function App({ bridge }) {
     const event = (raw) => {
       const [name, x] = raw.detail;
       if (name === "presence") setPeers(x || []);
+      if (name === "sync") setSyncInfo(x);
       if (name === "pipeline") setPipeline(x);
       if (name === "assistant" && x[0] === "selectionError") toast(x[1]);
       if (name === "opening") {
@@ -1122,6 +1127,26 @@ function App({ bridge }) {
                 <Headphones />
               </Icon>
               <Output cmd={cmd} />
+              {(syncInfo || p.sync) && (() => {
+                const s = syncInfo || p.sync;
+                const busy = !s.error && s.moved > 0;
+                const seconds = s.at ? Math.max(0, Math.round(Date.now() / 1000 - s.at)) : null;
+                return (
+                  <Icon
+                    tip={
+                      s.error
+                        ? "Sin sincronizar · " + s.error
+                        : busy
+                          ? "Sincronizando cambios con " + s.server
+                          : "Al día con " + s.server + (seconds != null ? " · hace " + seconds + " s" : "")
+                    }
+                    className={"syncState" + (s.error ? " off" : busy ? " busy" : "")}
+                    onClick={() => modal("collab")}
+                  >
+                    {s.error ? <CloudOff /> : busy ? <RefreshCw className="spin" /> : <Cloud />}
+                  </Icon>
+                );
+              })()}
               <Icon
                 tip={
                   p.collab

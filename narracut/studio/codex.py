@@ -294,7 +294,9 @@ class Client:
         login = info["loginId"]
         try:
             browser(info["authUrl"])
-            until = time.monotonic() + 240
+            # Signing in can take a while (password, two-step check): the local callback
+            # must still be listening when the browser comes back.
+            until = time.monotonic() + 20 * 60
             while not stop.is_set() and time.monotonic() < until:
                 try:
                     msg = self.login.get(timeout=0.25)
