@@ -10,6 +10,7 @@ from scipy.optimize import minimize_scalar
 from scipy.special import expit, logit
 
 from narracut import digest
+from narracut.asr.backend import same_encoder
 from narracut.audio.edit_map import job_metadata
 from narracut.audio.raw_edit import norm
 from narracut.learning.features import load, read_parts
@@ -93,7 +94,7 @@ def neural(second, x, y, train, dev, cal, out):
 
 
 def neural_scores(model, metadata, second, x):
-    from narracut.learning.model import Editor, logits, standardize
+    from narracut.learning.model import frozen, logits, standardize
 
     if digest(model / "stats.npz") != metadata["stats"]:
         raise ValueError("Acoustic normalization changed")
@@ -107,9 +108,7 @@ def neural_scores(model, metadata, second, x):
             or digest(path) != entry["sha256"]
         ):
             raise ValueError("Acoustic classifier changed")
-        net = Editor(values.shape[1])
-        net.load_weights(str(path))
-        scores.append(logits(net, values))
+        scores.append(logits(frozen(path), values))
     return np.mean(scores, axis=0)
 
 
@@ -291,7 +290,7 @@ def predict(folder, second, utterances, first, model, out):
         and info["source"] not in excluded
         and frozen["features"] == info["first"]
         and frozen["scores"] == digest(first / "scores.npz")
-        and metadata["encoder"] == enc
+        and same_encoder(metadata["encoder"], enc)
         and metadata["version"] == info["version"]
     ):
         raise ValueError("Contaminated or mismatched verifier input")

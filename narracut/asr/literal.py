@@ -1,7 +1,6 @@
 """Local, timestamped Spanish transcription. No remote audio or edit approval."""
 
 import json
-import os
 import re
 from pathlib import Path
 
@@ -25,15 +24,10 @@ def audio16(f, start, end):
 
 
 def load_model(path: Path):
-    if not (path / "model.safetensors").is_file():
-        raise ValueError("Install local model first")
-    os.environ["HF_HUB_OFFLINE"] = "1"
-    import mlx.core as mx
-    from mlx_audio.stt import load
+    """The Cohere model on this machine's engine: mlx on Apple Silicon, PyTorch elsewhere."""
+    from narracut.asr.backend import load_model as load
 
-    # Bound reusable GPU allocations on machines with shared memory.
-    mx.set_cache_limit(256 * 1024**2)
-    return load(str(path.resolve()))
+    return load(path)
 
 
 def windows(f, seconds=23):
@@ -249,7 +243,7 @@ def export(folder, parts, rate, job=None):
 def run(source, model, out, seconds=23, job=None):
     import time
     from hashlib import sha256
-    from importlib.metadata import version
+    from narracut.asr.backend import name as backend_name
 
     import soundfile as sf
 
@@ -268,7 +262,7 @@ def run(source, model, out, seconds=23, job=None):
     config = {
         "source_sha256": audio_hash,
         "files": weights,
-        "backend": version("mlx-audio"),
+        "backend": backend_name(),
         "language": "es",
         "mode": "verbatim",
         "seconds": seconds,

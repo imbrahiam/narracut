@@ -10,6 +10,7 @@ from scipy.optimize import minimize_scalar
 from scipy.special import expit, logit
 
 from narracut import digest
+from narracut.asr.backend import same_encoder
 from narracut.audio.edit_map import job_metadata
 from narracut.audio.raw_edit import norm
 from narracut.learning.features import shifted
@@ -370,7 +371,7 @@ def predict(
     }
     if not (
         meta["version"] == 1
-        and meta["encoder"] == enc
+        and same_encoder(meta["encoder"], enc)
         and meta["columns"] == x.shape[1]
         and info["source"] == frozen["source"]
         and info["source"] not in sources
