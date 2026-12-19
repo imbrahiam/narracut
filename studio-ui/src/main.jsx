@@ -364,7 +364,7 @@ function App({ bridge }) {
     active = useRef(),
     presenceAt = useRef(0);
   project.current = p;
-  live.current = { view, dialog };
+  live.current = { view, dialog, target, speed, p };
   const item = discard ? null : p?.items[id],
     suggestion = React.useMemo(
       () => advice(item, p?.spans, p?.rate),
@@ -663,7 +663,17 @@ function App({ bridge }) {
           dialog,
         } = live.current;
         if (dialog || x < l || x >= r) seek(x);
-        if (!dialog) playhead.set(x);
+        if (!dialog) {
+          const { target, speed, p: data } = live.current;
+          // The reported block is still queued in the device (8192 frames ahead).
+          playhead.sync(x, {
+            rate: data?.rate || 48000,
+            speed: speed || 1,
+            spans: target === "edit" ? data?.spans : null,
+            end: audioRange.current.b,
+            lead: 8192,
+          });
+        }
       }
       if (name === "end" || name === "playError") {
         playhead.set(null);
@@ -1023,6 +1033,7 @@ function App({ bridge }) {
         }
         return;
       }
+      if (k === "o") togglePastCuts();
       if (k === "l") transport("loop");
       if (k === "c") transport("continuous");
       if (k === "f") full();
@@ -1547,13 +1558,23 @@ function App({ bridge }) {
                   <Icon tip="Ver todo · F" onClick={full}>
                     <Maximize />
                   </Icon>
-                  <Icon
-                    tip={hidePastCuts ? "Mostrar cortes ya escuchados" : "Ocultar cortes ya escuchados hasta el cursor"}
-                    aria-pressed={hidePastCuts}
-                    onClick={togglePastCuts}
-                  >
-                    {hidePastCuts ? <EyeOff /> : <Eye />}
-                  </Icon>
+                  <Tooltip>
+                    <TooltipTrigger asChild>
+                      <Button
+                        size="sm"
+                        variant="ghost"
+                        className="pastCuts"
+                        aria-pressed={hidePastCuts}
+                        onClick={togglePastCuts}
+                      >
+                        {hidePastCuts ? <EyeOff /> : <Eye />}
+                        {hidePastCuts ? "Cortes ocultos" : "Ocultar cortes"}
+                      </Button>
+                    </TooltipTrigger>
+                    <TooltipContent sideOffset={5}>
+                      <TipText tip={hidePastCuts ? "Mostrar los cortes ya escuchados · O" : "Ocultar los cortes ya escuchados, hasta el cursor · O"} />
+                    </TooltipContent>
+                  </Tooltip>
                 </div>
                 {precise && (
                   <div className="fine">

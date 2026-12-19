@@ -547,8 +547,10 @@ h1 {
   isolation: isolate;
 }
 .track {
-  /* Keep waveform geometry stable while the horizontal view changes. */
-  flex: 0 0 clamp(140px, 22vh, 190px);
+  /* Fills the editor as before. The amplitude scale is fixed (peaks always come
+     from the same index), so zooming never changes how tall the speech looks. */
+  flex: 1;
+  min-height: 180px;
   cursor: crosshair;
 }
 .track canvas,
@@ -2747,4 +2749,14 @@ button[data-slot="button"][data-variant="ghost"] {
 .tools .gotoParts input:focus {
   background: var(--tint);
   border-radius: 3px;
+}
+
+/* "Ocultar cortes": a labeled toggle, so it reads without hovering. */
+.tools .pastCuts {
+  gap: 6px;
+  color: var(--sub);
+}
+.tools .pastCuts[aria-pressed="true"] {
+  color: var(--primary);
+  background: color-mix(in srgb, var(--primary) 10%, transparent);
 }

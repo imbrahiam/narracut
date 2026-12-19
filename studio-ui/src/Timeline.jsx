@@ -12,7 +12,7 @@ const WAVE_SCALE = 0.42;
 // Keep guard audio on both sides so the next wheel frame already has peaks.
 export function preload(cmd, p, l, r) {
   const n = r - l;
-  const max = n <= p.rate * 16 ? p.rate * 16 : p.frames;
+  const max = n <= p.rate * 16 ? p.rate * 48 : p.frames;
   const pad = Math.min(Math.floor(n / 2), Math.floor((max - n) / 2));
   const start = Math.max(0, l - pad),
     end = Math.min(p.frames, r + pad);
@@ -40,8 +40,8 @@ function useEnvelope(cmd, p, l, r, overview) {
     function read() {
       if (state.busy) return;
       const entry = state.buffer;
-      const margin = Math.floor((r - l) * 0.12);
-      const limit = r - l <= p.rate * 16 ? p.rate * 16 : p.frames;
+      const margin = Math.floor((r - l) * 0.3);
+      const limit = r - l <= p.rate * 16 ? p.rate * 48 : p.frames;
       const guard = Math.min(margin, Math.floor((limit - (r - l)) / 2));
       if (
         entry?.key === p.key &&
@@ -111,9 +111,15 @@ export const Timeline = React.memo(function Timeline({
     nav = useRef(),
     pan = useRef(),
     [dragging, setDragging] = useState(false),
-    [width, resize] = useState(0);
-  const [l, r] = view,
-    n = r - l,
+    [width, resize] = useState(0),
+    // While playing, the timeline scrolls itself frame by frame (shift, in frames)
+    // and hands the position to the app now and then: only this view repaints.
+    [shift, setShift] = useState(0),
+    shiftRef = useRef(0);
+  shiftRef.current = shift;
+  const n = view[1] - view[0],
+    l = clamp(view[0] + shift, 0, p.frames - n),
+    r = l + n,
     // The same person on another device shows that device, to see where it was left.
     peerLabel = (peer) =>
       samePerson(peer.author, p.collab?.author) && peer.device
@@ -126,11 +132,15 @@ export const Timeline = React.memo(function Timeline({
     x = (t) => ((t - l) / n) * 100;
   const [start, end] = review ? reviewWindow(review, p) : [0, 0];
   const buffer = useEnvelope(cmd, p, l, r, overview);
+  // "Ocultar cortes": discards the listening already passed vanish from the wave.
+  const passed = hidePastCuts ? (playhead.read() ?? sel[0]) : -1;
+  const hiddenParts = React.useMemo(
+    () => (hidePastCuts ? p.parts.filter(([a, b, kept]) => !kept && a < r && b > l && b <= passed) : []),
+    [p.parts, l, r, hidePastCuts, passed],
+  );
   const visibleParts = React.useMemo(
-    () => p.parts.filter(([a, b, kept]) =>
-      a < r && b > l && !(hidePastCuts && !kept && b <= (playhead.read() ?? sel[0]))
-    ),
-    [p.parts, l, r, hidePastCuts, sel],
+    () => p.parts.filter(([a, b, kept]) => a < r && b > l && !(hidePastCuts && !kept && b <= passed)),
+    [p.parts, l, r, hidePastCuts, passed],
   );
   const parts = React.useMemo(
     () =>
@@ -153,6 +163,39 @@ export const Timeline = React.memo(function Timeline({
       l,
       r,
     );
+  const commit = () => {
+    const k = shiftRef.current;
+    if (!k) return;
+    shiftRef.current = 0;
+    setShift(0);
+    setView(([a, b]) => {
+      const left = clamp(a + k, 0, p.frames - (b - a));
+      return [left, left + (b - a)];
+    });
+  };
+  const follow = useRef();
+  follow.current = { view, n, width, frames: p.frames };
+  useEffect(() => {
+    // Keep the playhead at the middle of the screen while it plays, like a DAW.
+    return playhead.subscribe(() => {
+      const { view: [vl], n, width, frames } = follow.current;
+      if (!playhead.running()) {
+        if (shiftRef.current) commit();
+        return;
+      }
+      if (pan.current || drag.current) return;
+      const pos = playhead.read();
+      const left = vl + shiftRef.current;
+      if (pos < left || pos > left + n) return; // the app recenters a far jump
+      const desired = clamp(Math.round(pos - n / 2), 0, frames - n);
+      if (desired <= left) return;
+      const k = desired - vl;
+      if (Math.abs(k - shiftRef.current) * Math.max(width, 1) < n * 0.5) return; // < half a pixel
+      shiftRef.current = k;
+      if (Math.abs(k) > n * 0.6) commit();
+      else setShift(k);
+    });
+  }, []);
   useEffect(() => {
     const track = ref.current.parentElement;
     let axis,
@@ -177,8 +220,14 @@ export const Timeline = React.memo(function Timeline({
       const delta = (pan ? (dx || dy) : dy) * unit;
       if (!delta || !rect.width) return;
       const pivot = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+      const moved = shiftRef.current;
+      if (moved) {
+        shiftRef.current = 0;
+        setShift(0);
+      }
       setView((previous) => {
-        const [start, end] = previous;
+        const start = clamp(previous[0] + moved, 0, p.frames - (previous[1] - previous[0]));
+        const end = start + previous[1] - previous[0];
         const size = end - start;
         const next = pan
           ? size
@@ -192,7 +241,7 @@ export const Timeline = React.memo(function Timeline({
           ? (delta * size) / rect.width
           : pivot * (size - next);
         const left = clamp(Math.round(start + offset), 0, p.frames - next);
-        return left === start && size === next ? previous : [left, left + next];
+        return left === previous[0] && size === next ? previous : [left, left + next];
       });
     }
     track.addEventListener("wheel", wheel, { passive: false });
@@ -241,7 +290,14 @@ export const Timeline = React.memo(function Timeline({
     for (const [a, b, k] of parts)
       if (!k && ((b - a) / n) * w >= 2)
         ctx.fillRect(((a - l) * w) / n, 0, ((b - a) * w) / n, h);
-  }, [buffer, overview, width, height, parts, l, r, p.frames, theme]);
+    if (hiddenParts.length) {
+      ctx.globalCompositeOperation = "destination-out";
+      for (const [a, b] of hiddenParts) ctx.fillRect(((a - l) * w) / n, 0, ((b - a) * w) / n, h);
+      ctx.globalCompositeOperation = "source-over";
+      ctx.fillStyle = getComputedStyle(canvas).getPropertyValue("--wave").trim();
+      for (const [a, b] of hiddenParts) ctx.fillRect(((a - l) * w) / n, h / 2 - 0.5, ((b - a) * w) / n, 1);
+    }
+  }, [buffer, overview, width, height, parts, hiddenParts, l, r, p.frames, theme]);
   useLayoutEffect(() => {
     const canvas = mini.current;
     const ctx = beginPaint(canvas, "--mini");
@@ -446,6 +502,7 @@ export const Timeline = React.memo(function Timeline({
           onMouseDown={(e) => e.button === 1 && e.preventDefault()} // no autoscroll
           onAuxClick={(e) => e.button === 1 && e.preventDefault()}
           onPointerDown={(e) => {
+            commit();
             if (e.button === 1) {
               // Middle button: grab the audio and drag it, like a hand.
               e.preventDefault();
