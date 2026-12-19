@@ -187,6 +187,32 @@ class FinalizeTests(unittest.TestCase):
                 report = finalize.run(self.root, workers=1, log=lambda m: None)
         self.assertEqual(report["open"], [])
 
+    def test_astras_work_reaches_the_relay_without_sona_open(self):
+        import threading
+        from http.server import ThreadingHTTPServer
+
+        from narracut.studio import relay, sync
+
+        with patch.object(relay, "DATA", self.root.parent / "relay"), \
+                patch.object(relay.Handler, "log_message", lambda *_: None):
+            token = relay.create()
+            server = ThreadingHTTPServer(("127.0.0.1", 0), relay.Handler)
+            threading.Thread(target=server.serve_forever, daemon=True).start()
+            try:
+                url = f"http://127.0.0.1:{server.server_port}"
+                sync.write_config(self.root, url, token, True)
+                cut = {**KEEP, "accion": "cortar", "cortes": [{"desde": 0, "hasta": 1}]}
+                with patch.object(triage.astra, "request", side_effect=[cut] + [KEEP] * 5), \
+                        patch.object(finalize.astra, "ask", return_value={"problemas": []}):
+                    finalize.run(self.root, workers=1, log=lambda m: None, decide=True)
+                files = sync.Relay(url, token).files()
+            finally:
+                server.shutdown()
+                server.server_close()
+        self.assertIn("colaboracion/Astra.jsonl", files)
+        self.assertTrue(any(n.endswith(".escuchas") for n in files))
+        self.assertIn("pendientes.csv", files)
+
     def test_montage_words_follow_the_cuts(self):
         p = Project(self.root)
         p.change(0, 40000, False)

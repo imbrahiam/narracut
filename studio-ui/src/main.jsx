@@ -40,6 +40,7 @@ import {
   X,
   Keyboard,
   Users,
+  Expand,
 } from "lucide-react";
 import { Button } from "./components/ui/button";
 import {
@@ -1026,6 +1027,11 @@ function App({ bridge }) {
               <Keyboard />
               Atajos
             </DropdownMenuItem>
+            <DropdownMenuItem onSelect={() => cmd("fullscreen")}>
+              <Expand />
+              Pantalla completa{" "}
+              <kbd>{navigator.platform.includes("Mac") ? "⌃ ⌘ F" : "F11"}</kbd>
+            </DropdownMenuItem>
           </>
         )}
         <DropdownMenuSeparator />
@@ -1765,6 +1771,8 @@ function App({ bridge }) {
                 <br />F / Z · Ver todo / ampliar selección
                 <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
                 <br />↑ / ↓ · Cambiar fragmento
+                <br />
+                {navigator.platform.includes("Mac") ? "⌃ ⌘ F" : "F11"} · Pantalla completa
                 <br />
                 Intro · Confirmar / reabrir
               </div>

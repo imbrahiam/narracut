@@ -6,7 +6,7 @@ La app de escritorio usa React, componentes shadcn/ui, Tailwind y Qt WebEngine c
 
 En cada inicio, Sona busca Codex y comprueba la sesión de ChatGPT, el catálogo de modelos y la creación de una conversación temporal con el modelo seleccionado. No envía un mensaje de prueba ni abre un proyecto para hacerlo. La conexión es obligatoria para entrar al editor. La comprobación ocupa toda la ventana y desaparece automáticamente cuando la conexión está lista. Si falla, vuelve a intentarlo o cierra la aplicación.
 
-Si falta Codex, **Instalar Codex** descarga el paquete oficial de OpenAI para el equipo desde npm, verifica su huella SHA-512 y lo instala para Sona en la carpeta del usuario. Si falta una sesión, **Conectar ChatGPT** abre el navegador del sistema. Codex recibe la autorización y gestiona las credenciales. La disponibilidad del modelo y los límites dependen de tu cuenta.
+Al abrir, Sona se prepara sola. Si no encuentra Codex, lo instala. Si el Codex que encuentra no tiene sesión, prueba las otras carpetas de Codex del equipo (`CODEX_HOME`, `~/.codex`, `~/.config/codex` y, en Windows, `%APPDATA%\codex` y `%LOCALAPPDATA%\codex`) y usa la primera con una sesión de ChatGPT. Si no hay ninguna, o la sesión caducó o fue revocada, abre el inicio de sesión en el navegador una vez sin esperar a que pulses nada.  el paquete oficial de OpenAI para el equipo desde npm, verifica su huella SHA-512 y lo instala para Sona en la carpeta del usuario. Si falta una sesión, **Conectar ChatGPT** abre el navegador del sistema. Codex recibe la autorización y gestiona las credenciales. La disponibilidad del modelo y los límites dependen de tu cuenta.
 
 Escribe directamente en el campo central de **Proyectos**. El selector de modelo está debajo del mensaje. Para trabajar con archivos locales, usa **Importar audio** o **Abrir proyecto** debajo del campo. Para buscar proyectos pulsa **Proyectos** o ⌘/Ctrl+K. Intro envía el mensaje y Mayús+Intro agrega otra línea. El cuadrado detiene la respuesta. Pulsa el nombre del modelo para cambiar el razonamiento o actualizar el catálogo de Codex. Sona muestra modelos visibles que admiten entrada de texto y audio. Si Astra solo admite texto, permite usarlo en el chat. Cambiar de modelo abre una conversación nueva. Cambiar el razonamiento conserva la conversación.
 
@@ -69,6 +69,8 @@ Sin carpeta compartida, Sona sincroniza el montaje a través de un servidor prop
 
 Lo que Astra ya escuchó también viaja: cada equipo anota sus veredictos en `colaboracion/<nombre>.<equipo>.escuchas`, que solo crece, y Sona copia los de los demás a su caché antes de pedir nada, así que un aviso con el mismo audio nunca se paga dos veces. Los archivos que solo crecen se suben por partes: el servidor recibe únicamente lo añadido desde la última vez.
 
+El servidor es el punto central: cada equipo se sincroniza con él, no con los otros, así que no hace falta que estén encendidos a la vez. `finalize` también se sincroniza por su cuenta cada 15 s mientras trabaja y al terminar, y publica la cola si la revisión de trama la cambió, así que no hace falta tener Sona abierta en el equipo donde corre.
+
 Cada equipo guarda la dirección y la clave en `sincronizar.json`, en la raíz del montaje, que nunca se sincroniza. En Colaboración, **Copiar código** da la invitación (`https://sona.brahiam.com#clave`); la otra persona abre su copia del montaje, escribe su nombre, pega el código y pulsa **Unirse**. Para un proyecto nuevo, crea su espacio con `ssh server 'docker exec sona-relay python /app/relay.py create'` y escribe la configuración del anfitrión con `sync.write_config(carpeta, "https://sona.brahiam.com", clave, True)`.
 
 ### Preparar otro equipo (o darle las instrucciones a su agente)
@@ -82,6 +84,8 @@ La carpeta del montaje conserva el mismo nombre en todos los equipos y se compar
 5. Haz un corte cualquiera y comprueba que aparece tu `colaboracion/<tu nombre>.jsonl` y que al compañero le llega en segundos. A partir de ahí todo corte de cada uno se reconstruye en los demás desde los registros.
 
 ## Editar y exportar
+
+F11 en Windows o ⌃⌘F en Mac (también el botón verde, o Pantalla completa en el menú del proyecto) pone Sona a pantalla completa.
 
 Pulsa una fila de Revisiones para escucharla desde su marca de inicio hasta el final indicado con el zoom actual. Si la vista abarca más de ocho segundos y sobra espacio alrededor de la revisión, Sona acerca la onda con un segundo de contexto a cada lado. El subrayado violeta en la onda y la línea del mismo color en la fila identifican la revisión activa. Otro clic pausa la escucha. Si el fragmento ya está descartado, oirás el crudo. Las banderas de la miniatura encuadran la zona sin iniciar la reproducción.
 

@@ -29,6 +29,25 @@ class CodexTests(unittest.TestCase):
             notify.assert_called_once_with("account", "1.2")
             client.return_value.authenticate.assert_not_called()
 
+    def test_reuses_a_session_signed_in_in_another_codex_folder(self):
+        import tempfile
+        from pathlib import Path
+
+        with tempfile.TemporaryDirectory() as tmp:
+            other = Path(tmp) / "otro-codex"
+            other.mkdir()
+            (other / "auth.json").write_text("{}")
+            signed_out, signed_in = Mock(account=None), Mock(account="chatgpt")
+            with (
+                patch.object(codex, "candidates", return_value=["codex"]),
+                patch.object(codex.subprocess, "check_output", return_value="codex-cli 1.2"),
+                patch.object(codex, "homes", return_value=[other]),
+                patch.object(codex, "Client", side_effect=[signed_out, signed_in]) as client,
+            ):
+                self.assertIs(codex.discover(Mock()), signed_in)
+            self.assertEqual(client.call_args_list[1].args, ("codex", other))
+            signed_out.close.assert_called_once()
+
     def test_no_installer_when_not_found(self):
         with (
             patch.object(codex, "candidates", return_value=[]),

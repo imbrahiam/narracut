@@ -1235,10 +1235,14 @@ class Bridge(QObject):
                 "drag",
                 "presence",
                 "profile",
+                "fullscreen",
             ):
                 raise ValueError("Abriendo proyecto…")
             if name == "drag":
                 self.view.windowHandle().startSystemMove()
+                return "null"
+            if name == "fullscreen":
+                self.view.toggle_full_screen()
                 return "null"
             if name == "state":
                 return json.dumps(self.state())
@@ -1481,7 +1485,27 @@ class Window(QWebEngineView):
                 )
                 CFUNCTYPE(None, c_void_p, c_void_p)(send)(toolbar, selector(b"release"))
 
+    def toggle_full_screen(self):
+        if self.isFullScreen():
+            self.showNormal()
+            if sys.platform != "darwin":
+                self.showMaximized()  # back to the window Sona opens with
+        else:
+            self.showFullScreen()
+
     def eventFilter(self, obj, event):
+        if event.type() == QEvent.KeyPress and (
+            event.key() == Qt.Key_F11
+            # ⌃⌘F on a Mac: Qt calls ⌘ Control and ⌃ Meta there.
+            or (
+                sys.platform == "darwin"
+                and event.key() == Qt.Key_F
+                and event.modifiers() & Qt.ControlModifier
+                and event.modifiers() & Qt.MetaModifier
+            )
+        ):
+            self.toggle_full_screen()
+            return True
         if (
             event.type() == QEvent.NativeGesture
             and event.gestureType() == Qt.ZoomNativeGesture

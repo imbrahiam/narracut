@@ -32,7 +32,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import astra, collab, triage
+from . import astra, collab, sync, triage
 from .engine import Project
 
 STORY_WORDS = 320  # words per story chunk
@@ -206,9 +206,37 @@ def add_reviews(root, p, problems):
     return q
 
 
+def exchange(root, log, publish=False):
+    """One exchange with the montage's relay, if it has one: Astra's work reaches the
+    other machines without Sona open, and theirs arrives here. `publish` uploads the
+    files that define the project, for when this run changed the queue."""
+    config = sync.read_config(root)
+    if config is None:
+        return
+    try:
+        sync.step(root, {**config, "host": bool(config.get("host")) or publish})
+    except (OSError, ValueError) as exc:
+        log(f"sincronización: {exc}")
+
+
+def syncing(root, log, every=15):
+    """Exchange with the relay in the background until the returned event is set."""
+    done = threading.Event()
+
+    def loop():
+        while not done.wait(every):
+            exchange(root, log)
+
+    if sync.read_config(root) is not None:
+        threading.Thread(target=loop, daemon=True).start()
+    return done
+
+
 def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
     root = Path(project)
+    exchange(root, log)  # what the other machines did, before Astra hears anything
     p = share(root, Project(root))
+    background = syncing(root, log)
     if not triage.words(p):
         raise ValueError("Falta palabras.json: prepara el montaje con narracut.studio.prepare.")
     report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": [], "decide": decide}
@@ -220,7 +248,11 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
         report["status"] = "pausado"
         report["paused"] = str(exc)
         log(f"pausado: {exc}. Lo escuchado queda guardado; vuelve a ejecutar para seguir.")
-    return close(root, p, report, log, decide)
+    try:
+        return close(root, p, report, log, decide)
+    finally:
+        background.set()
+        exchange(root, log)
 
 
 def passes(root, p, report, rounds, workers, use_story, log, decide=False):
@@ -260,6 +292,7 @@ def passes(root, p, report, rounds, workers, use_story, log, decide=False):
         if problems:
             # Back into the shared log, so the final round's edits reach Sona as well.
             p = share(root, add_reviews(root, p, problems))
+            exchange(root, log, publish=True)  # the other machines reopen on the new queue
             p = rounds_of(p, "validación final")
     return p
 

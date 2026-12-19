@@ -55,6 +55,16 @@ def candidates():
     return [p for p in dict.fromkeys(paths) if p.is_file() and os.access(p, os.X_OK)]
 
 
+def homes():
+    """Codex folders on this machine that may hold a ChatGPT session: the one Codex
+    uses by default, CODEX_HOME, and where other installs and coding agents keep theirs."""
+    home = Path.home()
+    found = [os.getenv("CODEX_HOME"), home / ".codex", home / ".config/codex"]
+    if os.name == "nt":
+        found += [Path(os.environ[k]) / "codex" for k in ("APPDATA", "LOCALAPPDATA") if os.getenv(k)]
+    return [Path(h) for h in dict.fromkeys(str(h) for h in found if h) if Path(h).is_dir()]
+
+
 def install(progress, stop):
     target = (
         sys.platform
@@ -564,14 +574,19 @@ def discover(notify):
             subprocess.SubprocessError,
         ):
             continue
-        if client.account != "chatgpt" and os.getenv("CODEX_HOME"):
-            try:
-                alt = Client(path, os.getenv("CODEX_HOME"))
+        if client.account != "chatgpt":
+            # Reuse a session already signed in elsewhere on this machine.
+            default = (Path.home() / ".codex").resolve()
+            for home in homes():
+                if home.resolve() == default or not (home / "auth.json").is_file():
+                    continue
+                try:
+                    alt = Client(path, home)
+                except (OSError, ValueError, KeyError, RuntimeError):
+                    continue
                 if alt.account == "chatgpt":
                     client.close()
                     return alt
                 alt.close()
-            except (OSError, ValueError, KeyError, RuntimeError):
-                pass
         return client
     raise ValueError("No se pudo iniciar Codex. Actualízalo e inténtalo de nuevo.")

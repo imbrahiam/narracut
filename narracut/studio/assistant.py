@@ -31,6 +31,7 @@ class Assistant(QObject):
         self.audio = False
         self.phase = "idle"
         self.version = ""
+        self.repaired = set()  # what this launch already fixed by itself: install, login
         self.closed = False
         self.stop = threading.Event()
         self.update.connect(self.publish)
@@ -116,13 +117,22 @@ class Assistant(QObject):
                 self.status(stage)
 
             self.client = codex.discover(found)
+            if not self.client and "install" not in self.repaired:
+                # Opening Sona sets itself up: no Codex anywhere, so install it now.
+                self.repaired.add("install")
+                self.status("install")
+                codex.install(lambda percent: self.update.emit("progress", percent), self.stop)
+                if not self.stop.is_set():
+                    self.client = codex.discover(found)
         if not self.client:
             self.status("missing")
             return
         if self.client.account != "chatgpt":
-            if action != "login":
+            if action != "login" and "login" in self.repaired:
                 self.status("login")
                 return
+            # No usable session on this machine: open the sign-in once by itself.
+            self.repaired.add("login")
             self.status("browser")
             self.client.authenticate(self.oauth, self.stop)
         self.status("model")
