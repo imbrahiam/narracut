@@ -132,8 +132,10 @@ def cuts(data, listed, rate):
             raise Invalid("Corte sin formato")
         if "hueco" in c:
             i = c["hueco"]
-            if not isinstance(i, int) or not 0 <= i < len(listed) - 1:
-                raise Invalid("Hueco fuera de rango")
+            if not isinstance(i, int):
+                raise Invalid("Hueco sin formato")
+            if not 0 <= i < len(listed) - 1:
+                continue  # a pause past the window's last word: nothing of it is in this clip
             a = listed[i][1] + round(AFTER_WORD * rate)
             b = listed[i + 1][0] - round(BEFORE_WORD * rate)
         else:
@@ -295,9 +297,11 @@ def fatal(exc, session):
     return session and not isinstance(exc, (json.JSONDecodeError, Invalid))
 
 
-def run(p, notify, stop, workers=5, request=None, phase=None, indices=None, streak=3, decide=False):
+def run(p, notify, stop, workers=5, request=None, phase=None, indices=None, streak=3, decide=False,
+        failures=None):
     """Listen to every pending item. A pause leaves items pending; `streak` failed items
-    in a row stop the batch. `decide` makes Astra settle each one (see DECIDE)."""
+    in a row stop the batch. `decide` makes Astra settle each one (see DECIDE).
+    `failures`, if given, receives each failed item's last exception by index."""
     lock = threading.Lock()
     failed = [0]
 
@@ -305,7 +309,7 @@ def run(p, notify, stop, workers=5, request=None, phase=None, indices=None, stre
         if stop.is_set():
             return
         result = settled(p, i, decide)
-        err = None
+        err = failure = None
         if not result:
             for attempt in range(3):
                 if stop.is_set():
@@ -320,7 +324,7 @@ def run(p, notify, stop, workers=5, request=None, phase=None, indices=None, stre
                         phase(i, "waiting")
                     return
                 except (OSError, ValueError, RuntimeError, KeyError, TypeError) as exc:
-                    err = str(exc)
+                    err, failure = str(exc), exc
                     if fatal(exc, request is not None):
                         stop.set()
                         break
@@ -332,6 +336,8 @@ def run(p, notify, stop, workers=5, request=None, phase=None, indices=None, stre
             failed[0] = failed[0] + 1 if err else 0
             if failed[0] >= streak:
                 stop.set()
+        if err and failures is not None:
+            failures[i] = failure
         notify(i, compare_previous(p, i, result), err)
         if phase:
             phase(i, "failed" if err else "done")

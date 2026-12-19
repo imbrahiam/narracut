@@ -71,19 +71,27 @@ def share(root, p):
 
 
 def listen_all(p, indices, workers, log, decide=False):
-    errors = []
+    """Listen, and return (index, message, exception) for every item that failed."""
+    failures = {}
     started = time.time()
     triage.run(
         p,
-        lambda i, r, e: e and errors.append((i, e)),
+        lambda *_: None,
         threading.Event(),
         workers=workers,
         indices=tuple(indices),
         streak=8,
         decide=decide,
+        failures=failures,
     )
-    log(f"escucha de {len(indices)} avisos en {time.time() - started:.0f} s, {len(errors)} fallos")
-    return errors
+    log(f"escucha de {len(indices)} avisos en {time.time() - started:.0f} s, {len(failures)} fallos")
+    return [(i, str(exc), exc) for i, exc in sorted(failures.items())]
+
+
+def provider_errors(errors):
+    """Failures of Astra itself (quota, outage), which stop the run, as opposed to one
+    malformed answer, which only leaves its own review open."""
+    return [e for e in errors if not isinstance(e[2], (triage.Invalid, json.JSONDecodeError))]
 
 
 def accept(p, rounds, decide=False):
@@ -218,11 +226,15 @@ def passes(root, p, report, rounds, workers, use_story, log, decide=False):
             left = [i for i in todo if not triage.settled(p, i, decide)]
             p.merge()  # what people changed in Sona meanwhile, confirmations included
             applied = accept(p, rounds, decide)  # what was heard counts even if Astra stops now
-            if errors and left:
+            stopped = provider_errors(errors)
+            if stopped and left:
                 report["rounds"].append({"stage": label, "listened": len(todo) - len(left),
                                          "errors": len(errors), "applied": applied})
-                raise Paused(f"{len(left)} avisos sin escuchar ({errors[-1][1]}); "
+                raise Paused(f"{len(left)} avisos sin escuchar ({stopped[-1][1]}); "
                              f"{len(applied)} editados antes de pausar")
+            if errors:
+                log(f"{len(errors)} avisos con respuestas inválidas quedan abiertos: "
+                    + ", ".join(f"{i} ({m})" for i, m, _ in errors[:8]))
             log(f"{label} {n + 1}: {len(applied)} avisos editados")
             report["rounds"].append({"stage": label, "listened": len(todo), "errors": len(errors),
                                      "applied": applied})

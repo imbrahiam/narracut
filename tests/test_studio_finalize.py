@@ -74,6 +74,19 @@ class FinalizeTests(unittest.TestCase):
         self.assertEqual(report["status"], "listo")
         self.assertEqual(len(json.loads((self.root / "cierre.json").read_text())["previous"]), 1)
 
+    def test_one_malformed_answer_does_not_pause_the_run(self):
+        bad = {**KEEP, "accion": "cortar", "cortes": [{"desde": 0, "hasta": 99}]}
+        with patch.object(triage.astra, "request", return_value=bad), \
+                patch.object(finalize.astra, "ask", return_value={"problemas": []}), \
+                patch.object(triage.threading.Event, "wait", lambda *_: None):
+            report = finalize.run(self.root, workers=1, log=lambda m: None)
+        self.assertEqual(report["status"], "listo")
+        self.assertEqual([x["index"] for x in report["open"]], [0])
+
+    def test_a_pause_past_the_last_word_is_ignored(self):
+        listed = [[0, 100, "a"], [200, 300, "b"]]
+        self.assertEqual(triage.cuts({"cortes": [{"hueco": 1}]}, listed, 16000), [])
+
     def test_people_keep_editing_while_astra_works(self):
         from narracut.studio import collab
 
