@@ -65,13 +65,25 @@ try {
         $_.CloseMainWindow() | Out-Null
         if (-not $_.WaitForExit(8000)) { $_ | Stop-Process -Force }
     }
+    # WebEngine helpers outlive the main window and lock the installed DLLs.
+    Get-Process QtWebEngineProcess -ErrorAction SilentlyContinue |
+        Where-Object { $_.Path -and $_.Path.StartsWith($target) } |
+        Stop-Process -Force -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 400
 
     Write-Host "Instalando en $target..."
     Expand-Archive -Path $Zip -DestinationPath $work -Force
     $fresh = Join-Path $work "Sona"
     if (-not (Test-Path (Join-Path $fresh "Sona.exe"))) { throw "El zip no contiene Sona\Sona.exe." }
     Get-ChildItem -Recurse -File $fresh | Unblock-File
-    if (Test-Path $target) { Remove-Item -Recurse -Force $target }
+    $removed = $false
+    for ($attempt = 0; $attempt -lt 16 -and -not $removed; $attempt++) {
+        if (-not (Test-Path $target)) { $removed = $true; break }
+        Remove-Item -Recurse -Force $target -ErrorAction SilentlyContinue
+        if (-not (Test-Path $target)) { $removed = $true; break }
+        Start-Sleep -Milliseconds 300
+    }
+    if (-not $removed) { throw "No se pudo borrar la instalación anterior de Sona. Cierra Sona por completo (también desde el Administrador de tareas) y vuelve a ejecutar." }
     New-Item -ItemType Directory -Force -Path (Split-Path $target) | Out-Null
     Move-Item $fresh $target
 

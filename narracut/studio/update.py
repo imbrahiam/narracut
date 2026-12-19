@@ -132,24 +132,55 @@ def download(entry, chan=None, folder=None):
 
 WINDOWS = r"""param($Wait, $Zip, $Target)
 $ErrorActionPreference = "Stop"
-Wait-Process -Id $Wait -ErrorAction SilentlyContinue
-Start-Sleep -Milliseconds 350
-$work = Join-Path $env:TEMP ("sona-update-" + [guid]::NewGuid().ToString("N"))
-Expand-Archive -Path $Zip -DestinationPath $work -Force
-Get-ChildItem -Recurse -File (Join-Path $work "Sona") | Unblock-File
-$removed = $false
-for ($attempt = 0; $attempt -lt 20; $attempt++) {
-    if (-not (Test-Path $Target)) { $removed = $true; break }
-    Remove-Item -Recurse -Force $Target -ErrorAction SilentlyContinue
-    if (-not (Test-Path $Target)) { $removed = $true; break }
-    Start-Sleep -Milliseconds 250
+$log = Join-Path $env:TEMP "sona-update.log"
+function Log($msg) { "[{0}] {1}" -f (Get-Date -Format "s"), $msg | Out-File -FilePath $log -Append -Encoding utf8 }
+function Stop-Lingerers {
+    foreach ($name in @("Sona", "QtWebEngineProcess")) {
+        Get-Process -Name $name -ErrorAction SilentlyContinue |
+            Where-Object { $_.Path -and $_.Path.StartsWith($Target) } |
+            Stop-Process -Force -ErrorAction SilentlyContinue
+    }
 }
-if (-not $removed) { throw "No se pudo cerrar la instalación anterior de Sona." }
-Move-Item (Join-Path $work "Sona") $Target -Force
-Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
-$exe = Join-Path $Target "Sona.exe"
-if (-not (Test-Path $exe)) { throw "La actualización no contiene Sona.exe." }
-Start-Process -FilePath $exe -WorkingDirectory $Target
+$backup = $null
+try {
+    Log "inicio: zip=$Zip target=$Target"
+    # Unpack before waiting for Sona to exit wastes no time once it closes.
+    $work = Join-Path $env:TEMP ("sona-update-" + [guid]::NewGuid().ToString("N"))
+    Expand-Archive -Path $Zip -DestinationPath $work -Force
+    Get-ChildItem -Recurse -File (Join-Path $work "Sona") | Unblock-File
+    Wait-Process -Id $Wait -ErrorAction SilentlyContinue
+    Start-Sleep -Milliseconds 350
+    Stop-Lingerers  # WebEngine helpers outlive the main window and lock the DLLs
+    if (Test-Path $Target) {
+        # Rename the old install aside (instant) instead of deleting thousands
+        # of files while something may still hold them; delete it after relaunch.
+        $backup = "$Target.old-" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+        $moved = $false
+        for ($attempt = 0; $attempt -lt 24 -and -not $moved; $attempt++) {
+            try { Move-Item $Target $backup; $moved = $true }
+            catch { Stop-Lingerers; Start-Sleep -Milliseconds 250 }
+        }
+        if (-not $moved) { throw "No se pudo apartar la instalación anterior de Sona." }
+    }
+    Move-Item (Join-Path $work "Sona") $Target
+    $exe = Join-Path $Target "Sona.exe"
+    if (-not (Test-Path $exe)) { throw "La actualización no contiene Sona.exe." }
+    Start-Process -FilePath $exe -WorkingDirectory $Target
+    Log "actualizado y relanzado"
+    if ($backup) { Remove-Item -Recurse -Force $backup -ErrorAction SilentlyContinue }
+    Remove-Item -Recurse -Force $work -ErrorAction SilentlyContinue
+} catch {
+    Log ("ERROR: " + $_.Exception.Message)
+    # Never leave the user without Sona: relaunch whatever install remains.
+    try {
+        $exe = Join-Path $Target "Sona.exe"
+        if ((Test-Path $exe) -and -not (Get-Process Sona -ErrorAction SilentlyContinue)) {
+            Start-Process -FilePath $exe -WorkingDirectory $Target
+        } elseif ($backup -and (Test-Path (Join-Path $backup "Sona.exe"))) {
+            Start-Process -FilePath (Join-Path $backup "Sona.exe") -WorkingDirectory $backup
+        }
+    } catch { Log ("ERROR al relanzar: " + $_.Exception.Message) }
+}
 """
 
 MAC = """while kill -0 "$1" 2>/dev/null; do sleep 0.5; done
