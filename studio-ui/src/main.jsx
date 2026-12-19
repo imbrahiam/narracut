@@ -524,8 +524,9 @@ function App({ bridge }) {
     pauseAt.current = [t, stop];
     seek(t);
   }
-  // Q: back to just before the last cut the cursor passed, to hear the splice again.
-  // Pressed again within 2.5 s, one cut further back.
+  // Q: back to the start of the montage fragment that ends at the last cut the cursor
+  // passed, to hear that phrase and its splice again. Pressed again within 2.5 s, the
+  // fragment before the previous cut.
   const lastBack = useRef(null);
   function backToCut() {
     const now = playhead.read() ?? audioRange.current?.at ?? pos ?? sel[0];
@@ -533,14 +534,17 @@ function App({ bridge }) {
     const before = again ? lastBack.current.cut : now - Math.round(p.rate * 0.05);
     let cut = null;
     for (let k = cuts.length - 1; k >= 0; k--)
-      if (cuts[k][1] <= before) {
+      if (cuts[k][1] <= before && cuts[k][0] > 0) {
         cut = cuts[k];
         break;
       }
     if (!cut) return toast("No hay un corte antes del cursor");
     lastBack.current = { cut: cut[0], at: performance.now() };
-    const t = Math.max(0, cut[0] - Math.round(p.rate * 2));
-    if (t < view[0] || t >= view[1]) fit(t + n * 0.2, n);
+    // The kept span that closes at this cut.
+    const span = p.spans.find(([, b]) => b === cut[0]);
+    // A long fragment without cuts: at most 15 s back, not minutes.
+    const t = Math.max(span ? span[0] : 0, cut[0] - p.rate * 15);
+    if (t < view[0] || t >= view[1]) fit(t + n * 0.3, n);
     setSel([t, t]);
     if (playing) {
       const last = audioRange.current;
@@ -1982,7 +1986,7 @@ function App({ bridge }) {
                 <br />A / B · Crudo / montaje en el mismo punto
                 <br />V · Al abrir una revisión, crudo y después montaje
                 <br />X / R · Cortar / recuperar
-                <br />Q · Volver a antes del último corte (otra vez: el anterior)
+                <br />Q · Volver al fragmento antes del último corte (otra vez: el anterior)
                 <br />M · Marcar el corte naranja como escuchado
                 <br />F / Z · Ver todo / ampliar selección
                 <br />G · Ir a un minuto (del crudo, o del montaje si está elegido) · S · Velocidad
