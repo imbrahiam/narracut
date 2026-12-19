@@ -1,6 +1,6 @@
-# NarraCut
+# Sona
 
-Edición local de narración en español. El montaje utiliza el WAV original, conserva sus coordenadas en muestras y permite revisar cada toma en REAPER. Las copias ligeras sirven para escuchar y buscar frases.
+Sona es una aplicación local para editar narraciones largas en español. El montaje utiliza el WAV original, conserva sus coordenadas en muestras y permite revisar cada toma en REAPER. `narracut` es el nombre interno del paquete y de algunas herramientas de línea de comandos.
 
 [Sona](docs/STUDIO.md) permite escuchar, corregir y exportar el montaje desde una aplicación local de escritorio.
 
