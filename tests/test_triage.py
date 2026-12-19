@@ -150,10 +150,13 @@ class ExactCuts(unittest.TestCase):
             result = triage.listen(self.p, 0)
         self.assertIn("[1] le... 1.41", api.call_args[0][0])
         self.assertEqual(result["precisos"], [[20000, 26000 - 480], [29000 + 176, 31000 - 784]])
-        for bad in ([{"desde": 3, "hasta": 9}], [{"hueco": 3}], ["x"]):
+        for bad in ([{"desde": 3, "hasta": 9}], [{"hueco": "3"}], ["x"]):
             with patch.object(triage.astra, "request", return_value={**cut, "cortes": bad}):
                 with self.assertRaises(ValueError):
                     triage.listen(self.p, 0)
+        # A pause after the window's last word is not in the clip: ignored, not an error.
+        with patch.object(triage.astra, "request", return_value={**cut, "cortes": [{"hueco": 3}]}):
+            self.assertEqual(triage.listen(self.p, 0)["precisos"], [])
 
     def test_restores_name_only_the_missing_words(self):
         back = {**CLEAR, "accion": "restaurar", "recuperar": [{"desde": 1, "hasta": 1}]}
