@@ -46,12 +46,16 @@ ENCODERS = {
         "e9b0b6e871d69f3a79567a335775d1db33cf88c5cfec6f90f2f0f2bdb43f8571",
     ),
 }
-# The trained models `python -m narracut.learning` reads by default, and the breath model.
+# The trained models `python -m narracut.learning` reads by default, the h2 models trained
+# on human labels that new long recordings use (docs/LEARNING.md), and the breath model.
 TRAINED = [
     "model-01",
     "verifier-02/model",
     "verifier-03/model",
     "repairs-04/model",
+    "labels-05/model-01h2",
+    "labels-05/model-02h2",
+    "labels-05/model-03h2",
     "labels-06/respiraciones.json",
 ]
 
