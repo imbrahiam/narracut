@@ -109,8 +109,12 @@ class SyncThroughRelay(unittest.TestCase):
         self.assertEqual(path.read_bytes(), package)
         with patch.object(update, "current", return_value="9.0.0"):
             self.assertIsNone(update.check(chan))  # already up to date
-        with self.assertRaises(urllib.error.HTTPError):
-            update.check({"url": self.url, "token": "x" * 43})
+        # Without a valid invitation it falls back to the public GitHub release.
+        github = {"version": "9.1.0", "name": update.package(), "sha256": "0" * 64, "url": "https://x"}
+        with patch.object(update, "from_github", return_value=github) as public, \
+                patch.object(update, "current", return_value="0.2.11"):
+            self.assertEqual(update.check({"url": self.url, "token": "x" * 43})["version"], "9.1.0")
+        public.assert_called_once()
         self.assertTrue(update.newer("0.2.12", "0.2.9"))
         self.assertTrue(codex.older("0.172.0", "0.178.0"))
         self.assertFalse(codex.older("0.178.0", "0.178.0"))

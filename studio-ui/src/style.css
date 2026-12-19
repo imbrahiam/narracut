@@ -637,6 +637,30 @@ h1 {
 .territory.mine {
   border-top-color: var(--peer);
 }
+/* Where you left off: a notch on your part's line and on the overview. */
+.lastCut {
+  position: absolute;
+  top: 24px;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: var(--peer);
+  outline: 2px solid var(--canvas);
+  z-index: 7;
+  pointer-events: auto;
+}
+.mini .miniLast {
+  top: 0;
+  width: 9px;
+  height: 9px;
+  margin-left: -4.5px;
+  border-radius: 50%;
+  background: var(--peer);
+  outline: 2px solid var(--canvas);
+  z-index: 6;
+  cursor: pointer;
+}
 .territory span {
   position: absolute;
   top: 5px;

@@ -562,6 +562,16 @@ export function Timeline({
               </div>
             );
           })}
+        {territories
+          .filter((t) => t.mine && t.last != null && t.last >= l && t.last <= r)
+          .map((t) => (
+            <i
+              key="lastCut"
+              className="lastCut"
+              style={{ left: x(t.last) + "%", "--peer": peerColor(t.author) }}
+              title={"Tu último corte · " + time(t.last / p.rate, true)}
+            />
+          ))}
         <Cursor frame={pos ?? sel[0]} l={l} n={n} />
         {peers
           .filter((peer) => peer.pos >= l && peer.pos <= r)
@@ -625,6 +635,18 @@ export function Timeline({
             width: (n / p.frames) * 100 + "%",
           }}
         />
+        {territories
+          .filter((t) => t.mine && t.last != null)
+          .map((t) => (
+            <button
+              key="lastCut"
+              className="miniLast"
+              style={{ left: (t.last / p.frames) * 100 + "%", "--peer": peerColor(t.author) }}
+              title={"Ir a tu último corte · " + time(t.last / p.rate, true)}
+              onPointerDown={(e) => e.stopPropagation()}
+              onClick={() => fit(t.last, n === p.frames ? 8 * p.rate : n)}
+            />
+          ))}
         {peers.map((peer) => (
           <button
             key={peer.author + "|" + (peer.device || "")}

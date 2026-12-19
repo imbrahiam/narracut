@@ -21,6 +21,7 @@ from pathlib import Path
 from . import astra, library, sync
 
 CHANNEL = astra.HOME / "actualizaciones.json"  # {"url": relay, "token": a project key}
+RELEASES = "https://api.github.com/repos/imbrahiam/narracut/releases/latest"  # public repo
 VERSION_FILE = Path(__file__).parent / "VERSION"  # written into packaged builds
 
 
@@ -67,27 +68,47 @@ def package():
     return f"Sona-{'macos' if sys.platform == 'darwin' else 'windows'}-{arch}.zip"
 
 
-def get(url, token, timeout=30):
-    req = urllib.request.Request(url, headers={"Authorization": "Bearer " + token})
-    return urllib.request.urlopen(req, timeout=timeout)
+def get(url, token=None, timeout=30):
+    headers = {"Authorization": "Bearer " + token} if token else {"Accept": "application/vnd.github+json"}
+    return urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=timeout)
+
+
+def from_github():
+    """The latest public GitHub release's package for this machine, with its digest."""
+    with get(RELEASES) as reply:
+        release = json.load(reply)
+    asset = next((a for a in release.get("assets", []) if a.get("name") == package()), None)
+    digest = (asset or {}).get("digest") or ""
+    if not asset or not digest.startswith("sha256:"):
+        return None
+    return {"version": release.get("tag_name", "v0").lstrip("v"), "name": package(),
+            "sha256": digest.removeprefix("sha256:"), "url": asset["browser_download_url"]}
 
 
 def check(chan=None):
-    """The newer release's entry for this machine, or None."""
+    """The newer release's entry for this machine, or None: from the collaboration relay
+    when this machine has an invitation, else from the public GitHub release."""
     chan = chan or channel()
-    if not chan:
+    entry = None
+    if chan:
+        try:
+            with get(chan["url"].rstrip("/") + "/v1/app", chan["token"]) as reply:
+                manifest = json.load(reply)
+            found = manifest.get("files", {}).get(package())
+            if found:
+                entry = {**found, "name": package(), "version": manifest["version"],
+                         "url": chan["url"].rstrip("/") + "/v1/app/" + package(), "token": chan["token"]}
+        except (OSError, ValueError, KeyError):
+            entry = None
+    if entry is None:
+        entry = from_github()
+    if not entry or not newer(entry["version"], current()):
         return None
-    with get(chan["url"].rstrip("/") + "/v1/app", chan["token"]) as reply:
-        manifest = json.load(reply)
-    entry = manifest.get("files", {}).get(package())
-    if not entry or not newer(manifest.get("version", "0"), current()):
-        return None
-    return {**entry, "name": package(), "version": manifest["version"]}
+    return entry
 
 
 def download(entry, chan=None, folder=None):
     """Fetch the package, verify its SHA-256 and return its path."""
-    chan = chan or channel()
     folder = Path(folder or astra.HOME / "actualizaciones")
     folder.mkdir(parents=True, exist_ok=True)
     final = folder / f"{entry['version']}-{entry['name']}"
@@ -95,8 +116,7 @@ def download(entry, chan=None, folder=None):
         return final
     partial = final.with_suffix(".partial")
     sha = hashlib.sha256()
-    with get(chan["url"].rstrip("/") + "/v1/app/" + entry["name"], chan["token"], 120) as reply, \
-            partial.open("wb") as out:
+    with get(entry["url"], entry.get("token"), 120) as reply, partial.open("wb") as out:
         while block := reply.read(1024 * 1024):
             sha.update(block)
             out.write(block)

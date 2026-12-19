@@ -781,10 +781,22 @@ class Bridge(QObject):
             if not any(collab.same(n, p.collab.author) for n in names) and p.collab.author.strip().lower() not in ("astra", "sona"):
                 names.append(p.collab.author)
             start = 0
-        return [
+        zones = [
             {**t, "mine": collab.same(t["author"], p.collab.author)}
             for t in divide_territories(p.total, names, start=start)
         ]
+        # Where this person left off: the end of their latest cut or restore.
+        last = None
+        for c in sorted(p.collab.changes.values(), key=lambda c: c["time"], reverse=True):
+            if collab.same(c["author"], p.collab.author):
+                edits = [op for op in c["ops"] if op and op[0] == "keep" and len(op) >= 3]
+                if edits:
+                    last = max(int(op[2]) for op in edits)
+                    break
+        for t in zones:
+            if t["mine"] and last is not None:
+                t["last"] = last
+        return zones
 
     def peaks(self, l, r, w):
         if r - l <= self.p.rate * 16:

@@ -230,6 +230,11 @@ class BridgeCollab(unittest.TestCase):
         zones = b.state()["collab"]["territories"]
         self.assertEqual(zones[0]["b"], 24000)
         self.assertTrue(b.state()["undo"] is False)  # Ana has no own edit to undo yet
+        # Ana's part marks where she left off: the end of her latest cut.
+        b.change(["cut", 3000, 3500])
+        zones = b.state()["collab"]["territories"]
+        self.assertEqual(zones[0]["last"], 3500)
+        self.assertNotIn("last", zones[1])
         # Reopening finds this person's view of the shared folder.
         # The last listening frame is remembered with the project meta.
         b.meta = tmp / "meta.json"

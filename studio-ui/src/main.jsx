@@ -914,6 +914,15 @@ function App({ bridge }) {
   }
   useEffect(() => {
     const key = (e) => {
+      // Full screen from the page too: on Windows the web view keeps F11 for itself.
+      if (
+        e.key === "F11" ||
+        (navigator.platform.includes("Mac") && e.ctrlKey && e.metaKey && e.key.toLowerCase() === "f")
+      ) {
+        e.preventDefault();
+        cmd("fullscreen");
+        return;
+      }
       if (!entered || opening) return;
       if (!dialog && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
@@ -1475,7 +1484,7 @@ function App({ bridge }) {
                     reset,
                   }}
                   pos={file ? null : pos}
-                  review={item}
+                  review={hidden ? null : item}
                   peers={file ? [] : peers}
                   territories={file ? [] : p.collab?.territories || []}
                 />
