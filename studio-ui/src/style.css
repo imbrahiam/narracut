@@ -831,6 +831,32 @@ h1 {
   z-index: 3;
   pointer-events: none;
 }
+/* The view on the overview: at least 28 px wide at any zoom so it is easy to drag. */
+.mini .miniView {
+  --box: max(var(--w), 28px);
+  left: clamp(0px, calc(var(--c) - var(--box) / 2), calc(100% - var(--box)));
+  width: var(--box);
+  cursor: grab;
+}
+.mini .miniView.dragging {
+  cursor: grabbing;
+}
+/* Zoomed far in: a grip in the middle says "drag me", the true view is the thin line. */
+.mini .miniView.narrow::after {
+  content: "";
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 6px;
+  height: 14px;
+  transform: translate(-50%, -50%);
+  border-left: 1.5px solid var(--primary);
+  border-right: 1.5px solid var(--primary);
+  opacity: 0.7;
+}
+.mini:has(.miniView.dragging) {
+  cursor: grabbing;
+}
 .mini button {
   position: absolute;
   z-index: 4;

@@ -7,6 +7,7 @@ import { reviewWindow, moveEdge } from "./review";
 import { Avatar, peerColor, samePerson } from "./Avatar";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 const cache = new Map();
+const GRIP = 28; // px: the overview window never gets thinner than a finger's worth to drag
 // Keep guard audio on both sides so the next wheel frame already has peaks.
 export function preload(cmd, p, l, r) {
   const n = r - l;
@@ -106,6 +107,7 @@ export function Timeline({
     drag = useRef(),
     [preview, previewEdge] = useState(null),
     nav = useRef(),
+    [dragging, setDragging] = useState(false),
     [width, resize] = useState(0);
   const [l, r] = view,
     n = r - l,
@@ -618,21 +620,28 @@ export function Timeline({
           ref={mini}
           onPointerDown={(e) => {
             e.currentTarget.setPointerCapture(e.pointerId);
-            let t =
-              ((e.clientX - mini.current.getBoundingClientRect().left) /
-                mini.current.clientWidth) *
-              p.frames;
-            nav.current = t >= l && t < r && n < p.frames ? (l + r) / 2 - t : 0;
+            const box = mini.current.getBoundingClientRect();
+            const x = e.clientX - box.left;
+            const t = (x / box.width) * p.frames;
+            // The window is grabbable at any zoom: at least GRIP px wide, centered on the view.
+            const w = Math.max((n / p.frames) * box.width, GRIP);
+            const c = clamp(((l + r) / 2 / p.frames) * box.width, w / 2, box.width - w / 2);
+            const held = n < p.frames && Math.abs(x - c) <= w / 2;
+            nav.current = held ? (l + r) / 2 - t : 0;
+            setDragging(true);
             move(e);
           }}
           onPointerMove={(e) => {
             if (e.buttons === 1) move(e);
           }}
+          onPointerUp={() => setDragging(false)}
+          onPointerCancel={() => setDragging(false)}
         />
         <div
+          className={"miniView" + (dragging ? " dragging" : "") + (n / p.frames < 0.02 ? " narrow" : "")}
           style={{
-            left: (l / p.frames) * 100 + "%",
-            width: (n / p.frames) * 100 + "%",
+            "--c": (((l + r) / 2) / p.frames) * 100 + "%",
+            "--w": (n / p.frames) * 100 + "%",
           }}
         />
         {territories
