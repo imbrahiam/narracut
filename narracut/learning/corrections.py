@@ -17,6 +17,7 @@ from narracut.learning.policy import labels
 from narracut.review.listen import save
 
 EDGE = 48000  # a change touching a proposed edge and shorter than 1 s moves that edge
+DISMISSED = "Descartado"  # queue items closed in bulk when the edit was finished
 
 
 def differences(base, current):
@@ -61,6 +62,8 @@ def collect(base, spans, checked, units):
         touched.append((a, b))
     for index, value in checked.items():
         a, b, verdict = value
+        if verdict == DISMISSED:
+            continue  # closed without anyone listening: no label
         if b <= a:
             a, b = a - EDGE // 2, a + EDGE // 2
         corrections.append({"a": int(a), "b": int(b), "kind": "confirm", "queue": int(index), "label": verdict})

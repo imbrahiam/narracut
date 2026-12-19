@@ -177,6 +177,14 @@ class HumanCorrections(unittest.TestCase):
         self.assertEqual(got.tolist(), [-1, 0, -1, 0, 1])
         self.assertEqual([c["kind"] for c in corrections], ["start_earlier", "restore", "confirm"])
 
+    def test_items_closed_in_bulk_are_not_labels(self):
+        from narracut.learning.corrections import DISMISSED, collect
+
+        base = [(0, 1000)]
+        units = np.array([[0, 0, 100, 300]])
+        got, corrections = collect(base, list(base), {"0": [100, 300, DISMISSED]}, units)
+        self.assertEqual((got.tolist(), corrections), ([-1], []))
+
     def test_run_reads_a_named_session(self):
         from narracut.learning.corrections import run
 

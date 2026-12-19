@@ -509,3 +509,34 @@ La marca 01:05:55.289 está en tiempo del crudo, al final de «mitad.» y antes 
 En un extracto de 10 min, la cadena desde el crudo tarda 47,1 s en este M4, unas 12,7 veces el tiempo real, con un pico de 2,45 GB. La segunda codificación ocupa el 38 %. La escucha añade unos 40 s por cada 10 min con tres consultas a la vez.
 
 Los datos que más ayudarían son una sesión nueva con edición humana completa para medir la generalización, decisiones humanas sobre apartes humorísticos y comentarios técnicos, y escuchas humanas de los casos en que Astra y la referencia discrepan.
+
+## Edición terminada de Para no morir y checkpoint 07
+
+La edición de `para-no-morir-2` terminó el 2026-12-19. Los 523 avisos que seguían abiertos se cerraron con el veredicto `Descartado`, con autor `Cierre`. El cierre no tocó el montaje. `corrections.collect` ignora esos cierres porque nadie los escuchó. La instantánea `entrenamiento/*-brahiam-final.json` guarda el montaje final: 5.832 tramos y 4,19 h de 6,9 h.
+
+Es la primera sesión nueva con edición humana completa y sirve para medir h2 de forma independiente. Son 70.042 unidades: el montaje final conserva 53.812 y corta 16.121.
+
+- El plan inicial de h2 cortó con precisión 0,995 y detección 0,690. Cortó 53 palabras que el montaje conserva y dejó 4.991 sin retirar.
+- El AUC por palabra fue 0,941 en multimodal y 0,936 en tiempo+texto.
+
+Los experimentos de `work/learning/labels-07` entrenan model-01 con las etiquetas humanas de Ejecutor más el primer 70 % de esta sesión.
+- Evaluación: el último 22 % de la sesión.
+- Reparto de Ejecutor: dentro del tramo etiquetado.
+- Comparación: con `decide` a la misma precisión que h2 a 0,65.
+- No se usaron créditos de Astra.
+
+| Multimodal, último 22 % | Precisión | Detección |
+| --- | ---: | ---: |
+| h2 a 0,65 (producción) | 0,985 | 0,707 |
+| h6: etiquetas del montaje final | 0,985 | 0,602 |
+| h6b: solo cortes hasta el final de la frase | 0,987 | 0,572 |
+| h6c: h2 ajustado con etiquetas de h6b | 0,985 | 0,506 |
+| h2 más lo que h6b corta con certeza ≥ 0,995 | 0,982 | 0,710 |
+
+Por palabra, el modelo nuevo ordena mejor que h2: AUC 0,987 frente a 0,953. Aun así, ninguna variante supera a h2 con la política de producción, que corta del final de una frase hacia atrás. Tampoco certifican una precisión de 0,995: `strict` queda en 1,01. h2 sigue en producción.
+
+Las causas probables son dos:
+- Las etiquetas humanas de Ejecutor solo cubren unos 15.000 de sus 35.000 unidades. h2 completó el resto con el plan asistido, que solo existe en el SSD externo.
+- Muchos cortes del montaje son interiores, y model-01 no puede representarlos.
+
+El siguiente intento sensato es reentrenar con el régimen completo de h2 más esta sesión, y medir la cadena entera (verificador y límites) con el SSD conectado.
