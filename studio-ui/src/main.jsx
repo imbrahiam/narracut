@@ -706,22 +706,7 @@ function App({ bridge }) {
     // A folded pane sits off screen: scrolling to its row would drag the editor sideways.
     if (!hidden) active.current?.scrollIntoView({ block: "nearest", inline: "nearest" });
   }, [id, tab, hidden]);
-  useEffect(() => {
-    if (
-      pos != null &&
-      playing &&
-      !file &&
-      !dialog &&
-      pos > view[0] + n * 0.72
-    )
-      // Move the viewport while the next buffered window is already ready.
-      // Keeping the playhead away from the edge avoids a visible redraw at the
-      // exact moment it leaves the screen.
-      setView(() => {
-        const left = clamp(Math.round(pos - n * 0.32), 0, p.frames - n);
-        return [left, left + n];
-      });
-  }, [pos, playing, file, dialog, n, p?.frames]);
+  // Following playback is the timeline's own job (it scrolls smoothly and recenters jumps).
   async function change(args) {
     if (changing.current) return; // one edit at a time: no double confirm
     changing.current = true;

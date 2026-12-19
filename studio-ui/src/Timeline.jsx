@@ -116,10 +116,21 @@ export const Timeline = React.memo(function Timeline({
     // While playing, the timeline scrolls itself frame by frame (shift, in frames)
     // and hands the position to the app now and then: only this view repaints.
     [shift, setShift] = useState(0),
-    shiftRef = useRef(0);
-  shiftRef.current = shift;
+    shiftRef = useRef(0),
+    seenView = useRef(view),
+    manualAt = useRef(0);
+  // A view set from outside (zoom, a review, go-to) replaces the local scroll at once.
+  let offset = shift;
+  if (seenView.current[0] !== view[0] || seenView.current[1] !== view[1]) {
+    seenView.current = view;
+    offset = 0;
+  }
+  shiftRef.current = offset;
+  useLayoutEffect(() => {
+    if (shift && !shiftRef.current) setShift(0);
+  });
   const n = view[1] - view[0],
-    l = clamp(view[0] + shift, 0, p.frames - n),
+    l = clamp(view[0] + offset, 0, p.frames - n),
     r = l + n,
     // The same person on another device shows that device, to see where it was left.
     peerLabel = (peer) =>
@@ -212,10 +223,16 @@ export const Timeline = React.memo(function Timeline({
         return;
       }
       if (pan.current || drag.current) return;
+      if (performance.now() - manualAt.current < 4000) return; // scrolled by hand
       const pos = playhead.read();
       const left = vl + shiftRef.current;
-      if (pos < left || pos > left + n) return; // the app recenters a far jump
       const desired = clamp(Math.round(pos - n / 2), 0, frames - n);
+      if (pos < left || pos > left + n) {
+        // A jump (loop, go-to) or the line got away: center it right now.
+        shiftRef.current = desired - vl;
+        commit();
+        return;
+      }
       if (desired <= left) return;
       const k = desired - vl;
       if (Math.abs(k - shiftRef.current) * Math.max(width, 1) < n * 0.5) return; // < half a pixel
@@ -248,6 +265,7 @@ export const Timeline = React.memo(function Timeline({
       const delta = (pan ? (dx || dy) : dy) * unit;
       if (!delta || !rect.width) return;
       const pivot = clamp((event.clientX - rect.left) / rect.width, 0, 1);
+      if (!zooming) manualAt.current = performance.now();
       const moved = shiftRef.current;
       if (moved) {
         shiftRef.current = 0;
@@ -561,6 +579,7 @@ export const Timeline = React.memo(function Timeline({
               e.preventDefault();
               e.currentTarget.setPointerCapture(e.pointerId);
               pan.current = { x: e.clientX, view: [l, r], pointer: e.pointerId };
+              manualAt.current = performance.now();
               e.currentTarget.style.cursor = "grabbing";
               return;
             }
