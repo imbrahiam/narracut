@@ -624,24 +624,26 @@ h1 {
 .peerCursor.listening {
   box-shadow: 0 0 0 1px color-mix(in srgb, var(--peer) 35%, transparent);
 }
-/* Each collaborator's equal portion of the montage, recomputed on every edit. */
+/* Each collaborator's part of the raw: only a line along the top, the wave stays clean. */
 .territory {
   position: absolute;
   top: 28px;
   bottom: 29px;
   pointer-events: none;
-  z-index: 2;
+  z-index: 6; /* clicks pass through; the label stays readable over cut handles */
   overflow: hidden;
-  background: color-mix(in srgb, var(--peer) 6%, transparent);
-  border-inline-start: 1px dashed color-mix(in srgb, var(--peer) 55%, transparent);
+  border-top: 3px solid color-mix(in srgb, var(--peer) 45%, transparent);
 }
 .territory.mine {
-  background: color-mix(in srgb, var(--peer) 12%, transparent);
+  border-top-color: var(--peer);
 }
 .territory span {
   position: absolute;
   top: 5px;
-  left: 8px;
+  left: 6px;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: color-mix(in srgb, var(--canvas) 88%, transparent);
   white-space: nowrap;
   color: var(--ink);
   opacity: 0.72;
