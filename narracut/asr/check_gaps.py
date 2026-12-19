@@ -48,7 +48,7 @@ def regions(f, parts):
 
 
 def run(transcript, model, tight=False):
-    data = json.loads(transcript.read_text())
+    data = json.loads(transcript.read_text(encoding="utf-8"))
     source = Path(data["source"])
     if digest(source) != data["settings"]["source_sha256"]:
         raise ValueError("Wrong audio")
@@ -64,7 +64,7 @@ def run(transcript, model, tight=False):
             b = min(f.frames, end + 2 * r)
             dest = folder / f"{a}-{b}.json"
             if dest.exists():
-                retry = json.loads(dest.read_text())
+                retry = json.loads(dest.read_text(encoding="utf-8"))
             else:
                 if net is None:
                     net = load_model(model)
@@ -78,7 +78,7 @@ def run(transcript, model, tight=False):
                 stop = min(f.frames, end + round(0.35 * r))
                 path = folder / f"{a}-{stop}.json"
                 if path.exists():
-                    short = json.loads(path.read_text())
+                    short = json.loads(path.read_text(encoding="utf-8"))
                 else:
                     if net is None:
                         net = load_model(model)
@@ -116,7 +116,7 @@ def run(transcript, model, tight=False):
 
 
 def compare(nano, full, output):
-    a, b = [json.loads(path.read_text()) for path in (nano, full)]
+    a, b = [json.loads(path.read_text(encoding="utf-8")) for path in (nano, full)]
     if a["settings"] != b["settings"]:
         raise ValueError("Different transcripts")
     rows = []

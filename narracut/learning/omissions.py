@@ -25,9 +25,9 @@ def suspicious_intervals(part, minimum=0.34):
 
 
 def report(utterances, output):
-    spec = json.loads(utterances.read_text())
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
     sha = digest(utterances)
-    with output.open("x", newline="") as stream:
+    with output.open("x", newline="", encoding="utf-8") as stream:
         writer = csv.writer(stream)
         writer.writerow(
             [

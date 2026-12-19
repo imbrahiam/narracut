@@ -689,7 +689,7 @@ class Bridge(QObject):
             data["covered"] = self.covered
         if self.reviewed_cuts:
             data["reviewed_cuts"] = self.reviewed_cuts
-        temp.write_text(json.dumps(data))
+        temp.write_text(json.dumps(data), encoding="utf-8")
         temp.replace(self.meta)
 
     def state(self):

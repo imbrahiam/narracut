@@ -50,9 +50,9 @@ def repeats(rows, rate=48000):
 
 
 def run(words, output):
-    with words.open() as stream:
+    with words.open(encoding="utf-8") as stream:
         rows = list(csv.DictReader(stream))
-    with output.open("x", newline="") as stream:
+    with output.open("x", newline="", encoding="utf-8") as stream:
         writer = csv.DictWriter(
             stream,
             fieldnames=[

@@ -20,6 +20,30 @@ Este comando procesa el audio localmente. Guarda la transcripción literal en `s
   --decisions "$R/predictions/consensus.json"
 ```
 
+## En Windows o cualquier equipo sin Apple Silicon
+
+El mismo flujo corre con PyTorch. En Windows conviene una tarjeta NVIDIA: la cadena usa CUDA si la encuentra, y si no, la CPU, que es varias veces más lenta.
+
+Usa los mismos pesos de 8 bits que el Mac:
+- **Codificador:** `narracut/asr/cohere_torch.py` descuantiza el checkpoint de mlx-community dentro del modelo CohereAsrV2 de `transformers`.
+- **Editor:** se ejecuta en numpy, también en el Mac.
+- **Alineación de palabras:** es la de mlx-audio, copiada en `narracut/asr/cohere_align.py`.
+
+Así, los proyectos procesados en uno y otro equipo alimentan los mismos modelos entrenados. Medido contra mlx en un extracto real de 6 min:
+- **Estados del codificador:** coseno ≥ 0,999.
+- **Tiempos de palabra:** a 10 ms o menos.
+- **Cortes:** los mismos 23 estrictos y 50 borradores del modelo principal.
+- **Texto:** coincide salvo en algún nombre dudoso, donde los dos motores empatan dentro del redondeo de bfloat16.
+
+```sh
+uv sync --locked --extra model                              # torch con CUDA 12.8 en Windows; mlx en Apple Silicon
+uv run python -m narracut.learning.setup fetch              # los dos codificadores públicos, con su huella
+uv run python -m narracut.learning.setup unpack pesos.zip   # los modelos entrenados
+uv run python -m narracut.learning.setup check
+```
+
+Los modelos entrenados son privados y nunca entran en el repositorio. En un equipo que los tenga, `setup pack pesos.zip` los empaqueta junto con sus huellas, y el paquete viaja a mano. Después, los comandos de [Audio nuevo de varias horas](#audio-nuevo-de-varias-horas) funcionan igual, con `uv run python` en lugar de `$PY`. `NARRACUT_ASR_BACKEND=torch` o `=mlx` fuerza el motor.
+
 ## Cómo se revisa y aprende
 
 1. Escucha el crudo con las tomas anteriores y posteriores. En `review.csv` están todas las intervenciones, sin mostrar el veredicto del modelo. La prioridad combina desacuerdo, incertidumbre y una muestra aleatoria del 5 % para auditar puntos ciegos. En `predictions/review.csv` hay una lista más corta con las propuestas y sus motivos. Las dos usan segundos del original e índices `unit` desde cero.

@@ -89,7 +89,7 @@ def run(project, units_path, out):
         # studio.json, or a .ncut copy saved with "Guardar como", which keeps the
         # montage folder in `origin` and stops updating studio.json.
         session = project
-        studio = json.loads(session.read_text())
+        studio = json.loads(session.read_text(encoding="utf-8"))
         if "exported" in studio and project.parent.name == "entrenamiento":
             # A montage Sona kept when it was exported, from this or another machine.
             root = project.parent.parent
@@ -99,9 +99,9 @@ def run(project, units_path, out):
     else:
         root = project
         session = root / "studio.json"
-        studio = json.loads(session.read_text())
+        studio = json.loads(session.read_text(encoding="utf-8"))
     draft = root / "draft" if (root / "draft").is_dir() else root
-    plan = json.loads((draft / "plan.json").read_text())
+    plan = json.loads((draft / "plan.json").read_text(encoding="utf-8"))
     base = [tuple(s) for s in plan["spans"]]
     from narracut.studio import collab
 
@@ -117,7 +117,7 @@ def run(project, units_path, out):
     from narracut.studio.engine import modify
 
     machine = root / "automatico.json"
-    cuts = json.loads(machine.read_text())["cuts"] if machine.exists() else []
+    cuts = json.loads(machine.read_text(encoding="utf-8"))["cuts"] if machine.exists() else []
     cuts += [c for v in studio.get("astra", {}).values() for c in v]
     for c in cuts:  # a third element marks a machine restore
         base = modify(base, int(c[0]), int(c[1]), len(c) > 2 and bool(c[2]))

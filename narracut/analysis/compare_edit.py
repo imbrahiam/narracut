@@ -46,8 +46,8 @@ def score(actual, expected, active):
 
 def evaluate(job, reference):
     raw = job_metadata(job)
-    plan = json.loads((job / "plan.json").read_text())
-    meta = json.loads((reference / "conform.json").read_text())
+    plan = json.loads((job / "plan.json").read_text(encoding="utf-8"))
+    meta = json.loads((reference / "conform.json").read_text(encoding="utf-8"))
     source = Path(raw["source"])
     if not (
         digest(source)
@@ -65,7 +65,7 @@ def evaluate(job, reference):
             raise ValueError("Expected 48 kHz")
         db = levels(f)
         frames = f.frames
-    with (reference / "timeline.csv").open() as stream:
+    with (reference / "timeline.csv").open(encoding="utf-8") as stream:
         rows = [
             (int(r["source_in_frame"]), int(r["source_out_frame"]))
             for r in csv.DictReader(stream)

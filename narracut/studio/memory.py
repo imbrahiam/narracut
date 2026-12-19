@@ -57,7 +57,7 @@ def features(p, a, b):
 def sync(p):
     HOME.mkdir(parents=True, exist_ok=True)
     path = HOME / (p.key + ".json")
-    old = json.loads(path.read_text()) if path.exists() else {}
+    old = json.loads(path.read_text(encoding="utf-8")) if path.exists() else {}
     entries = {}
     marks = sorted((a, reason) for a, b, reason, text in p.queue)
 
@@ -111,7 +111,7 @@ def sync(p):
             add(a, b, "conservar", reason)
     if entries != old:
         temp = path.with_suffix(".tmp")
-        temp.write_text(json.dumps(entries))
+        temp.write_text(json.dumps(entries), encoding="utf-8")
         temp.replace(path)
 
 
@@ -119,7 +119,7 @@ def examples(p, a, b, reason):
     candidates = []
     target = np.asarray(features(p, a, b))
     for path in HOME.glob("*.json"):
-        for x, y, action, r, vector in json.loads(path.read_text()).values():
+        for x, y, action, r, vector in json.loads(path.read_text(encoding="utf-8")).values():
             if path.stem == p.key and x <= b + p.rate and y >= a - p.rate:
                 continue
             distance = np.linalg.norm(target - vector) + (0 if r == reason else 0.38)

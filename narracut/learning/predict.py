@@ -9,9 +9,10 @@ import numpy as np
 from scipy.special import expit
 
 from narracut import digest
+from narracut.asr.backend import same_encoder
 from narracut.audio.raw_edit import auto
 from narracut.learning.features import load, read_parts
-from narracut.learning.model import Editor, columns, logits, standardize
+from narracut.learning.model import columns, frozen, logits, standardize
 from narracut.learning.policy import candidates, decide
 from narracut.review.listen import save
 from narracut.studio import activity
@@ -21,10 +22,10 @@ from narracut.studio import activity
 def infer(folder, model, utterances, out):
     spec, encoder = read_parts(utterances, folder)
     _, units, x = load(folder)
-    info = json.loads((model / "model.json").read_text())
+    info = json.loads((model / "model.json").read_text(encoding="utf-8"))
     if encoder["source"] in [info["source"], *info.get("feedback", {})]:
         raise ValueError("Training performance is not an independent test")
-    if any(encoder[k] != v for k, v in info["encoder"].items()):
+    if not same_encoder(info["encoder"], encoder):
         raise ValueError("Encoder mismatch")
     parts = spec["parts"]
     predictions = {"rules": auto(parts)}
@@ -43,9 +44,7 @@ def infer(folder, model, utterances, out):
                 or digest(path) != entry["sha256"]
             ):
                 raise ValueError("Changed model")
-            net = Editor(values.shape[1])
-            net.load_weights(str(path))
-            ensemble.append(logits(net, values))
+            ensemble.append(logits(frozen(path), values))
         p = expit(np.mean(ensemble, axis=0) / item["temperature"])
         scores[name] = p
         for mode, t in [("draft", 0.5), ("strict", item["strict"])]:
@@ -71,7 +70,7 @@ def infer(folder, model, utterances, out):
         )
         hashes[name] = digest(path)
     np.savez(out / "scores.npz", **scores)
-    with (out / "review.csv").open("w", newline="") as stream:
+    with (out / "review.csv").open("w", newline="", encoding="utf-8") as stream:
         w = csv.writer(stream)
         w.writerow(
             [

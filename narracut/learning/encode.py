@@ -2,13 +2,13 @@
 
 import argparse
 import json
-from importlib.metadata import version
 from pathlib import Path
 
 import numpy as np
 import soundfile as sf
 
 from narracut import digest
+from narracut.asr import backend
 from narracut.asr.literal import audio16, load_model
 from narracut.review.listen import save
 from narracut.studio import activity
@@ -22,9 +22,7 @@ def tokens(parts):
 
 @activity.track("encode")
 def extract(source, utterances, model, out, *, second_pass=False):
-    import mlx.core as mx
-
-    spec = json.loads(utterances.read_text())
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
     sha = digest(source)
     activity.identify(source, sha)
     weights = digest(model / "model.safetensors")
@@ -34,14 +32,8 @@ def extract(source, utterances, model, out, *, second_pass=False):
         raise ValueError("Second pass needs different encoder weights")
     out.mkdir(parents=True)
     net = load_model(model)
-    net._frontend.config.dither = 0
-    hop = (
-        net._frontend.config.hop_length
-        * net.config.encoder_config["subsampling_factor"]
-        * 3
-    )
-    dtype = net.model["encoder"].subsampler.layers[0].weight.dtype
-    layers = [net.config.word_timestamp_layer, net.config.word_boundary_layer]
+    hop_length, subsampling, layers, hidden = backend.geometry(net)
+    hop = hop_length * subsampling * 3  # in 48 kHz samples
     rows = list(tokens(spec["parts"]))
     intervals = np.array([(a, b) for i, a, b, w in rows])
     centers = intervals.mean(axis=1)
@@ -52,7 +44,7 @@ def extract(source, utterances, model, out, *, second_pass=False):
     ):
         raise ValueError("Invalid ASR time")
     features = np.zeros(
-        (len(rows), len(layers), net.config.encoder_config["hidden_size"]), np.float16
+        (len(rows), len(layers), hidden), np.float16
     )
     with sf.SoundFile(source) as f:
         if f.samplerate != 48000 or f.frames != spec["frames"]:
@@ -65,14 +57,7 @@ def extract(source, utterances, model, out, *, second_pass=False):
                 continue
             a = max(0, start - 3 * f.samplerate)
             b = min(f.frames, start + block + 3 * f.samplerate)
-            signal = mx.array(audio16(f, a, b), dtype=mx.float32)
-            x, lengths = net._frontend([net._frontend._normalize_waveform(signal)])
-            _, valid, states = net.encode(x.astype(dtype), lengths, timestamps=True)
-            limit = int(mx.sum(valid).item())
-            emb = np.stack(
-                [np.array(states[k][0, :limit].astype(mx.float32)) for k in layers],
-                axis=1,
-            )
+            emb, limit = backend.states(net, audio16(f, a, b))
             for j in idx:
                 left, right = np.rint((intervals[j] - a) / hop).astype(int)
                 left = max(0, min(left, limit - 1))
@@ -98,7 +83,7 @@ def extract(source, utterances, model, out, *, second_pass=False):
             "layers": layers,
             "hop": hop,
             "states": digest(out / "states.npy"),
-            "backend": version("mlx-audio"),
+            "backend": backend.name(),
             **({"alignment_weights": spec["weights"]} if second_pass else {}),
         },
     )

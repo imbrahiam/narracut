@@ -15,7 +15,7 @@ from narracut.studio import activity
 
 @activity.track("whisper", "job")
 def transcribe(job, model, full=False):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     if digest(Path(state["source"])) != state["sha256"]:
         raise ValueError("Source changed")
     rate = state["rate"]
@@ -62,7 +62,7 @@ def transcribe(job, model, full=False):
                 check=True,
                 stdout=subprocess.DEVNULL,
             )
-            segments = json.loads(Path(str(proxy) + ".json").read_text())[
+            segments = json.loads(Path(str(proxy) + ".json").read_text(encoding="utf-8"))[
                 "transcription"
             ]
             rows = []
@@ -74,7 +74,7 @@ def transcribe(job, model, full=False):
                 if a < chunk["end"] / rate and b > chunk["start"] / rate:
                     rows.append({"start": a, "end": b, "text": s["text"].strip()})
             tmpfile = dest.with_suffix(".tmp")
-            tmpfile.write_text(json.dumps(rows, ensure_ascii=False, indent=2))
+            tmpfile.write_text(json.dumps(rows, ensure_ascii=False, indent=2), encoding="utf-8")
             tmpfile.replace(dest)
             print(i, len(rows), flush=True)
     print(directory)

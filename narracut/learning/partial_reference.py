@@ -230,7 +230,7 @@ def unit_labels(units, intervals, scale):
 def build(alignment, reference, source, units_path, out, assisted=None, max_span=5.0, units_rate=None, step=0):
     if out.exists():
         raise FileExistsError(out)
-    data = json.loads(alignment.read_text())
+    data = json.loads(alignment.read_text(encoding="utf-8"))
     rate, window = int(data["rate"]), int(data["frames_per_window"])
     with sf.SoundFile(reference) as ref, sf.SoundFile(source) as raw:
         if ref.samplerate != rate or raw.samplerate % rate:
@@ -273,7 +273,7 @@ def build(alignment, reference, source, units_path, out, assisted=None, max_span
         "scope": "Partial human edit of one session. Unexplained gaps stay unknown. Keep this session in one data partition.",
     }
     if assisted is not None:
-        plan = json.loads(assisted.read_text())
+        plan = json.loads(assisted.read_text(encoding="utf-8"))
         spans = np.asarray(plan["spans"], dtype=np.int64)
         weak = labels(units, spans)
         known = unit >= 0

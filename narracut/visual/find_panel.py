@@ -27,10 +27,10 @@ def search(root, query, url=None):
     results = []
     for path in root.rglob("scenes.json"):
         source = path.with_name("window.json")
-        episode = json.loads(source.read_text())["url"] if source.exists() else None
+        episode = json.loads(source.read_text(encoding="utf-8"))["url"] if source.exists() else None
         if url and episode != url:
             continue
-        data = json.loads(path.read_text())
+        data = json.loads(path.read_text(encoding="utf-8"))
         for row in data["scenes"]:
             line = " ".join(t["text"] for t in row["text"])
             found = terms & words(line)

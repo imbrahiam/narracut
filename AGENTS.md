@@ -53,7 +53,14 @@ Para colaborar en un montaje ya procesado no hace falta ningún modelo. Esto val
 - **Qué no instalar:** mlx, mlx-audio, mlx-vlm, Whisper, PyTorch, CUDA ni el entorno `work/asr-lab`. No los instales aunque veas referencias en `docs/` o en `narracut/learning`. Si un paso de la preparación parece pedirlos, te desviaste de esta guía.
 - **Por qué no hacen falta:** el anfitrión ya pasó el modelo, que elige los cortes, marca las repeticiones y recorta las respiraciones. Su resultado viaja en los archivos del proyecto: `draft/plan.json`, `palabras.json` y `pendientes.csv`.
 
-Procesar audios **nuevos** con el modelo todavía requiere un Mac con Apple Silicon, porque usa mlx. En Windows, Sona igual importa y edita audios nuevos a mano.
+Procesar audios **nuevos** con el modelo sí necesita instalar algo más, y solo si te lo piden. Esto funciona en un Mac con Apple Silicon (mlx) y en Windows con una tarjeta NVIDIA (PyTorch con CUDA):
+
+1. `uv sync --locked --extra model`
+2. `uv run python -m narracut.learning.setup fetch` baja los codificadores públicos.
+3. `uv run python -m narracut.learning.setup unpack pesos.zip` instala los modelos entrenados. Son privados: pídele a la persona el `pesos.zip`; no se descargan de ningún sitio.
+4. `uv run python -m narracut.learning.setup check` comprueba que esté todo.
+
+Los comandos para procesar están en [docs/LEARNING.md](docs/LEARNING.md#en-windows-o-cualquier-equipo-sin-apple-silicon).
 
 ## Trabajar en el código
 

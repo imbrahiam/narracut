@@ -60,7 +60,7 @@ def resolve(mode, scheme):
 def icon(name, color):
     svg = (
         (Path(__file__).parent / "icons" / (name + ".svg"))
-        .read_text()
+        .read_text(encoding="utf-8")
         .replace("currentColor", color)
     )
     image = QPixmap(72, 72)

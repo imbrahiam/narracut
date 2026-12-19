@@ -113,7 +113,7 @@ def process(src, out, compress=True, target=-18, peak=-2):
             "ceiling_dbtp": peak,
         }
         dest.rename(out)
-        out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n")
+        out.with_suffix(".json").write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
         return report
 
 

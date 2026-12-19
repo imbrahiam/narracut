@@ -45,7 +45,7 @@ if __name__ == "__main__":
     if np.any(np.diff(anchors[:, 0]) <= 0):
         raise ValueError("Unordered anchors")
     rows = track(features(args.narration), features(args.mix), anchors)
-    with open(args.out, "w") as f:
+    with open(args.out, "w", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(
             [

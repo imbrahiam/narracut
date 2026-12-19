@@ -121,7 +121,7 @@ def proxy(source, start, stop, rate):
 
 
 def save(path, obj):
-    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False) as tmp:
+    with tempfile.NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(obj, tmp, ensure_ascii=False, indent=2)
     os.replace(tmp.name, path)
 
@@ -163,7 +163,7 @@ def review(source, directory, prompt, info, block, start, stop, budget=None):
         "rate": rate,
     }
     if path.exists():
-        cached = json.loads(path.read_text())
+        cached = json.loads(path.read_text(encoding="utf-8"))
         if cached["model"] != MODEL or any(cached[k] != v for k, v in coords.items()):
             raise ValueError("Cached position mismatch")
         validate(cached["result"], (b - a) / rate)

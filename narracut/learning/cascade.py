@@ -137,9 +137,9 @@ def run(utterances, decisions, scores, adjudications, out, key="blend", listen=N
     [utterance, word] pairs that still need a listening."""
     if out.exists():
         raise FileExistsError(out)
-    spec = json.loads(utterances.read_text())
+    spec = json.loads(utterances.read_text(encoding="utf-8"))
     parts = spec["parts"]
-    base = json.loads(decisions.read_text())
+    base = json.loads(decisions.read_text(encoding="utf-8"))
     if base["utterances_sha256"] != digest(utterances) or base["mode"] != "explicit":
         raise ValueError("Decisions belong to another transcript")
     with np.load(scores) as z:
@@ -150,25 +150,25 @@ def run(utterances, decisions, scores, adjudications, out, key="blend", listen=N
     uncertain = band(units, p)
     verdicts = {}
     for path in adjudications:
-        for r in json.loads(path.read_text())["results"]:
+        for r in json.loads(path.read_text(encoding="utf-8"))["results"]:
             verdicts[(int(r["i"]), int(r["k"]))] = r
     if listen is not None:
         missing = [
             [i, k] for i, (k, _, _) in sorted(uncertain.items()) if (i, k) not in verdicts
         ] or [[i, k] for i, k in requests(uncertain, verdicts) if (i, k) not in verdicts]
-        out.write_text(json.dumps(missing))
+        out.write_text(json.dumps(missing), encoding="utf-8")
         return {"listen": len(missing)}
     rate = 48000
     result, human, resolved = resolve(base, uncertain, verdicts, parts, rate)
     out.mkdir(parents=True)
     save(out / "decisions.json", result)
-    with (out / "cascada.csv").open("x", newline="") as f:
+    with (out / "cascada.csv").open("x", newline="", encoding="utf-8") as f:
         fields = list(human[0]) if human else ["unit"]
         writer = csv.DictWriter(f, fieldnames=fields)
         writer.writeheader()
         writer.writerows(human)
     # The listening queue Sona opens next to a montage, one point per case.
-    with (out / "pendientes.csv").open("x", newline="") as f:
+    with (out / "pendientes.csv").open("x", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(
             ["unidad", "riesgo", "inicio_original_s", "posicion_montaje_s", "texto", "decision"]

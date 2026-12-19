@@ -355,7 +355,7 @@ def predict(source, utterances, proposals, model, session, out):
         raise ValueError("Invalid automatic spans")
     out.mkdir(parents=True)
     save(out / "repairs.json", result)
-    with (out / "review.csv").open("x", newline="") as f:
+    with (out / "review.csv").open("x", newline="", encoding="utf-8") as f:
         writer = csv.writer(f)
         writer.writerow(
             ["unit", "reason", "first", "resume", "a", "b", "score", "text"]

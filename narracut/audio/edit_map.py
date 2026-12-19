@@ -16,11 +16,11 @@ def job_metadata(job):
     kind = [p for p in (job / "raw.json", job / "revision.json") if p.is_file()]
     if len(kind) != 1:
         raise ValueError("Expected exactly one raw plan or revision")
-    meta = json.loads(kind[0].read_text())
+    meta = json.loads(kind[0].read_text(encoding="utf-8"))
     if kind[0].name == "raw.json":
         path = job / "plan.json"
-        plan = json.loads(path.read_text())
-        with (job / "timeline.csv").open() as stream:
+        plan = json.loads(path.read_text(encoding="utf-8"))
+        with (job / "timeline.csv").open(encoding="utf-8") as stream:
             rows = [
                 [int(r["source_in_frame"]), int(r["source_out_frame"])]
                 for r in csv.DictReader(stream)
@@ -45,7 +45,7 @@ def unchanged_pcm(parent, job, f, g):
         raise ValueError("Wrong raw recording")
 
     def spans(folder):
-        return json.loads((folder / "plan.json").read_text())["spans"]
+        return json.loads((folder / "plan.json").read_text(encoding="utf-8"))["spans"]
 
     earlier, later = spans(parent), spans(job)
     positions = np.cumsum([0] + [b - a for a, b in earlier]).tolist()
@@ -82,7 +82,7 @@ def unchanged_pcm(parent, job, f, g):
 
 
 def export(job, origin=0):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     source = Path(state["source"])
     if digest(source) != state["sha256"]:
         raise ValueError("Source changed")
@@ -111,19 +111,19 @@ def write_timeline(job, spans, rate, origin=0):
         )
         pos += b - a
     if (
-        json.loads((job / "joins.json").read_text()) != [r[3] for r in rows[1:]]
+        json.loads((job / "joins.json").read_text(encoding="utf-8")) != [r[3] for r in rows[1:]]
         or sf.info(job / "edit.wav").frames != pos
     ):
         raise ValueError("Timeline does not match render")
     if (job / "voice.wav").exists():
-        report = json.loads((job / "voice.json").read_text())
+        report = json.loads((job / "voice.json").read_text(encoding="utf-8"))
         if (
             report["source_sha256"] != digest(job / "edit.wav")
             or report["sha256"] != digest(job / "voice.wav")
             or sf.info(job / "voice.wav").frames != pos
         ):
             raise ValueError("Master changed")
-    with (job / "timeline.csv").open("w", newline="") as f:
+    with (job / "timeline.csv").open("w", newline="", encoding="utf-8") as f:
         w = csv.writer(f)
         w.writerow(
             [

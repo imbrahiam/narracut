@@ -17,4 +17,23 @@ studio = [
     "pyside6-webengine>=6.12.1.140",
     "sounddevice>=0.5.6",
 ]
+# The speech model that processes new recordings: mlx on Apple Silicon, PyTorch
+# (CUDA on Windows) elsewhere. Not needed to edit a montage already processed.
+model = [
+    "lightgbm>=4.6",
+    "mlx-audio==0.6.12; sys_platform == 'darwin' and platform_machine == 'arm64'",
+    "rapidfuzz>=3.14",
+    "safetensors>=0.7",
+    "tokenizers>=0.22",
+    "torch>=2.9; sys_platform != 'darwin' or platform_machine != 'arm64'",
+    "transformers==5.27.1; sys_platform != 'darwin' or platform_machine != 'arm64'",
+]
+
+[tool.uv.sources]
+torch = [{ index = "pytorch-cuda", marker = "sys_platform == 'win32'" }]
+
+[[tool.uv.index]]
+name = "pytorch-cuda"
+url = "https://download.pytorch.org/whl/cu128"
+explicit = true
 

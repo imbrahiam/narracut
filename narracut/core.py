@@ -37,7 +37,7 @@ def init(source, job):
                 {"start": start, "end": end, "reviewed": False, "notes": "", "cuts": []}
             )
     job.mkdir(parents=True, exist_ok=False)
-    (job / "review.json").write_text(json.dumps(state, indent=2) + "\n")
+    (job / "review.json").write_text(json.dumps(state, indent=2) + "\n", encoding="utf-8")
 
 
 def validate(state, f):
@@ -134,7 +134,7 @@ def write_spans(job, f, spans):
 
     if written != length or sf.info(job / "edit.wav").frames != length:
         raise OSError("Length mismatch")
-    (job / "joins.json").write_text(json.dumps(joins) + "\n")
+    (job / "joins.json").write_text(json.dumps(joins) + "\n", encoding="utf-8")
 
 
 def clip(job, state, index):
@@ -149,13 +149,13 @@ def clip(job, state, index):
         packet = {"origin_frame": start, "rate": f.samplerate, "core": chunk}
         cues = job / "cues.json"
         if cues.exists():
-            document = json.loads(cues.read_text())
+            document = json.loads(cues.read_text(encoding="utf-8"))
             if document["source_sha256"] != state["sha256"]:
                 raise ValueError("Listening cues belong to another source")
             packet["listening_cues"] = document["blocks"][index]
         context = job / "context.json"
         if context.exists():
-            data = json.loads(context.read_text())
+            data = json.loads(context.read_text(encoding="utf-8"))
             if data["source_sha256"] != state["sha256"]:
                 raise ValueError("Context belongs to another source")
             packet["context"] = {
@@ -186,7 +186,7 @@ def main():
     if args.cmd == "init":
         init(args.source, args.job)
     else:
-        state = json.loads((args.job / "review.json").read_text())
+        state = json.loads((args.job / "review.json").read_text(encoding="utf-8"))
         if args.cmd == "clip":
             clip(args.job, state, args.index)
         elif args.cmd == "render":

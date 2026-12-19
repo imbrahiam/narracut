@@ -96,7 +96,7 @@ def identify(rows, profiles):
 
 
 def read_index(job, model):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     if digest(Path(state["source"])) != state["sha256"]:
         raise ValueError("Source changed")
     base = job / "asr-v2" / state["sha256"] / digest(model)
@@ -107,7 +107,7 @@ def read_index(job, model):
         )
     rows = []
     for f in files:
-        for r in json.loads(f.read_text()):
+        for r in json.loads(f.read_text(encoding="utf-8")):
             rows.append({**r, "block": int(f.stem)})
     return state, files, sorted(rows, key=lambda r: r["start"])
 
@@ -173,7 +173,7 @@ def main():
             ]
         else:
             profiles = [
-                json.loads(f.read_text())
+                json.loads(f.read_text(encoding="utf-8"))
                 for f in sorted((ROOT / "references").glob("*.json"))
             ]
             output = identify(rows, profiles)
@@ -183,7 +183,7 @@ def main():
                 total=len(state["chunks"]),
             )
             (args.job / "context.json").write_text(
-                json.dumps(output, indent=2, ensure_ascii=False) + "\n"
+                json.dumps(output, indent=2, ensure_ascii=False) + "\n", encoding="utf-8"
             )
     print(json.dumps(output, ensure_ascii=False, indent=2))
 

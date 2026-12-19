@@ -52,7 +52,7 @@ def run(source, model, out):
         "version": 1,
     }
     path = out / "settings.json"
-    if path.exists() and json.loads(path.read_text()) != config:
+    if path.exists() and json.loads(path.read_text(encoding="utf-8")) != config:
         raise ValueError("Source or model mismatch")
     save(path, config)
     net = None
@@ -66,7 +66,7 @@ def run(source, model, out):
         for i, (a, b) in enumerate(spans):
             record = out / f"{i:05}.json"
             if record.exists():
-                part = json.loads(record.read_text())
+                part = json.loads(record.read_text(encoding="utf-8"))
                 if (part["a"], part["b"]) != (a, b):
                     raise ValueError("Wrong cached region")
             else:

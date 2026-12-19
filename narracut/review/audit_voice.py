@@ -37,7 +37,7 @@ def verify_edges(src, edit, a, b, p, q, fade):
 
 def audit(job):
     revision = job_metadata(job)
-    voice = json.loads((job / "voice.json").read_text())
+    voice = json.loads((job / "voice.json").read_text(encoding="utf-8"))
     raw = Path(revision["source"])
     for path, sha in [
         (raw, revision["source_sha256"]),
@@ -49,9 +49,9 @@ def audit(job):
             raise ValueError(f"File changed: {path.name}")
     if voice["source_sha256"] != revision["edit_sha256"]:
         raise ValueError("Wrong master")
-    with (job / "timeline.csv").open() as f:
+    with (job / "timeline.csv").open(encoding="utf-8") as f:
         rows = list(csv.DictReader(f))
-    joins = json.loads((job / "joins.json").read_text())
+    joins = json.loads((job / "joins.json").read_text(encoding="utf-8"))
     if joins != [int(r["output_in_frame"]) for r in rows[1:]]:
         raise ValueError("Join list mismatch")
     pos = last = interior = 0

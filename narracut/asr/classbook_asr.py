@@ -84,7 +84,7 @@ def encode(f, a, b):
 
 
 def run(job, indices):
-    state = json.loads((job / "review.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
     source = Path(state["source"])
     if digest(source) != state["sha256"]:
         raise ValueError("Source changed")
@@ -114,7 +114,7 @@ def run(job, indices):
                     audio_sha256=hashlib.sha256(audio).hexdigest(),
                 )
                 with tempfile.NamedTemporaryFile(
-                    mode="w", dir=directory, delete=False
+                    mode="w", dir=directory, delete=False, encoding="utf-8"
                 ) as tmp:
                     json.dump(result, tmp, indent=2, ensure_ascii=False)
                 os.replace(tmp.name, dest)

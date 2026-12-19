@@ -55,7 +55,7 @@ def index(url, root):
         if not parser.urls:
             raise ValueError("No public images in reader")
         save(path, json.dumps({"source": url, "pages": parser.urls}, indent=2).encode())
-    record = json.loads(path.read_text())
+    record = json.loads(path.read_text(encoding="utf-8"))
     if record["source"] != url:
         raise ValueError("Cache mismatch")
     return folder, record["pages"]
@@ -89,8 +89,8 @@ def sheet(folder, urls, start, count):
 
 
 def prepare(job, episode=None, start=1, count=8):
-    state = json.loads((job / "review.json").read_text())
-    ctx = json.loads((job / "context.json").read_text())
+    state = json.loads((job / "review.json").read_text(encoding="utf-8"))
+    ctx = json.loads((job / "context.json").read_text(encoding="utf-8"))
     if (
         ctx["source_sha256"] != state["sha256"]
         or digest(Path(state["source"])) != state["sha256"]

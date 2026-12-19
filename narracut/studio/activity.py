@@ -25,7 +25,7 @@ def identify(source, sha):
     try:
         directory = folder(source)
         directory.mkdir(parents=True, exist_ok=True)
-        (directory / "digest").write_text(sha)
+        (directory / "digest").write_text(sha, encoding="utf-8")
     except OSError:
         pass
 
@@ -43,9 +43,9 @@ def track(stage, source_arg="source"):
             try:
                 source = signature(fn).bind(*args, **kwargs).arguments[source_arg]
                 if source_arg == "job":
-                    source = json.loads((source / "review.json").read_text())["source"]
+                    source = json.loads((source / "review.json").read_text(encoding="utf-8"))["source"]
                 if source_arg == "folder":
-                    digest = json.loads((source / "encoder.json").read_text())["source"]
+                    digest = json.loads((source / "encoder.json").read_text(encoding="utf-8"))["source"]
                     if (
                         not isinstance(digest, str)
                         or len(digest) != 64
@@ -76,7 +76,7 @@ def track(stage, source_arg="source"):
                 }
                 try:
                     temp = path.with_suffix(".tmp")
-                    temp.write_text(json.dumps(record))
+                    temp.write_text(json.dumps(record), encoding="utf-8")
                     temp.replace(path)
                 except OSError:
                     pass
@@ -104,7 +104,7 @@ def tasks(source, since, sha=None):
         directory = folder(source)
         paths = list(directory.glob("*.json"))
         if not sha and (directory / "digest").is_file():
-            sha = (directory / "digest").read_text()
+            sha = (directory / "digest").read_text(encoding="utf-8")
         if (
             isinstance(sha, str)
             and len(sha) == 64
@@ -116,7 +116,7 @@ def tasks(source, since, sha=None):
     result = {}
     for path in paths:
         try:
-            row = json.loads(path.read_text())
+            row = json.loads(path.read_text(encoding="utf-8"))
             age = time.time() - row["updated"]
             if row["status"] == "running" and age > 120:
                 row["status"] = "stale"

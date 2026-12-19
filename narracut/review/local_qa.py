@@ -84,14 +84,14 @@ def unchanged(job, stage, config, sha, info):
     revision = job / "revision.json"
     if not revision.exists():
         return []
-    meta = json.loads(revision.read_text())
+    meta = json.loads(revision.read_text(encoding="utf-8"))
     if not meta.get("parent"):
         return []
     parent = Path(meta["parent"])
     path = parent / (stage + "-local.json")
     if not path.exists():
         return []
-    old = json.loads(path.read_text())
+    old = json.loads(path.read_text(encoding="utf-8"))
     if old["config"] != config:
         return []
     source = parent / (stage + ".wav")
@@ -133,7 +133,7 @@ def raw_windows(parent, job, config, sha):
     """Map candidate windows by raw position. Trust only bit-identical stereo PCM."""
     from narracut.audio.edit_map import unchanged_pcm
 
-    old = json.loads((parent / "voice-local.json").read_text())
+    old = json.loads((parent / "voice-local.json").read_text(encoding="utf-8"))
     if old["config"] != config:
         return []
     if digest(parent / "voice.wav") != old["sha256"]:
@@ -193,7 +193,7 @@ def run(job, model, *, master_only=False, previous_raw=None):
             }
             manifest["pending"] = [list(gap) for gap in manifest["pending"]]
         else:
-            manifest = json.loads((job / (stage + "-qa.json")).read_text())
+            manifest = json.loads((job / (stage + "-qa.json")).read_text(encoding="utf-8"))
         windows(manifest, info, sha)
         if previous_raw:
             if not master_only:
@@ -222,7 +222,7 @@ def run(job, model, *, master_only=False, previous_raw=None):
                 }
                 path = out / f"{a}-{b}.json"
                 if path.exists():
-                    record = json.loads(path.read_text())
+                    record = json.loads(path.read_text(encoding="utf-8"))
                     if (
                         any(record[k] != v for k, v in expected.items())
                         or not record["observation"].strip()

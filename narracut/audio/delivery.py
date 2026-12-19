@@ -22,7 +22,7 @@ from narracut.review.resume_qa import missing
 
 
 def read(path):
-    return json.loads(path.read_text())
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def copy_audio(source, target, sha):
@@ -249,7 +249,7 @@ def build(job, transcript, dest, proxy=False, raw_only=False):
         (reaper / "correcciones.txt").rename(times / "correcciones.txt")
     else:
         (reaper / "correcciones.txt").unlink()
-    project = (reaper / "voz.rpp").read_text()
+    project = (reaper / "voz.rpp").read_text(encoding="utf-8")
     if (
         n != audit["joins_checked"] + 1
         or re.findall(r'FILE "([^"]+)"', project) != [master] + [raw] * n
@@ -289,10 +289,10 @@ Mueve toda la carpeta junta para conservar los enlaces. {label_note}
 - [Mapa](03%20Tiempos/timeline.csv) enlaza crudo y salida en muestras con fin exclusivo.
 - [Auditoría](04%20Control/auditoria.json) y [cobertura](04%20Control/cobertura.json) corresponden a los WAV entregados.
   {scope} El análisis automático no certifica que cada decisión editorial sea correcta.
-""")
+""", encoding="utf-8")
     paths = sorted(p for p in dest.rglob("*") if p.is_file())
     (qa / "SHA256SUMS").write_text(
-        "".join(f"{digest(p)}  {p.relative_to(dest)}\n" for p in paths)
+        "".join(f"{digest(p)}  {p.relative_to(dest)}\n" for p in paths), encoding="utf-8"
     )
 
 

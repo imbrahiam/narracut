@@ -216,7 +216,7 @@ def edits(base, spans):
 
 
 def read_words(utterances):
-    parts = json.loads(Path(utterances).read_text())["parts"]
+    parts = json.loads(Path(utterances).read_text(encoding="utf-8"))["parts"]
     return [(int(w[0]), int(w[1]), w[2]) for p in parts for w in p["words"]]
 
 
@@ -227,13 +227,13 @@ def load_audio(path):
 
 def run_fit(utterances, audio_path, labels_path, out):
     audio, rate = load_audio(audio_path)
-    ref = json.loads(Path(labels_path).read_text())
+    ref = json.loads(Path(labels_path).read_text(encoding="utf-8"))
     scale = ref["units_rate"] // rate
     rows = gaps(read_words(utterances), audio, rate, scale)
     y, cuts = label(rows, ref["intervals"], ref["units_rate"] // ref["rate"], rate=ref["rate"])
     model = fit(rows, y, cuts)
     model.update(units_rate=ref["units_rate"], labels=labels_path.name)
-    out.write_text(json.dumps(model, indent=1))
+    out.write_text(json.dumps(model, indent=1), encoding="utf-8")
     return model
 
 
@@ -245,7 +245,7 @@ def run_apply(model_path, utterances, audio_path, project, after, sure, doubt):
     """
     from narracut.studio.engine import Project
 
-    model = json.loads(Path(model_path).read_text())
+    model = json.loads(Path(model_path).read_text(encoding="utf-8"))
     audio, rate = load_audio(audio_path)
     rows = gaps(read_words(utterances), audio, rate, model["units_rate"] // rate)
     old = Project(project)
@@ -290,10 +290,10 @@ def run_apply(model_path, utterances, audio_path, project, after, sure, doubt):
     checked = {str(i): keep_checked[tuple(q[:3])] for i, q in enumerate(p.queue) if tuple(q[:3]) in keep_checked}
     p.commit(new, checked, old.breaths, old.reopened)
     machine = root / "automatico.json"
-    record = json.loads(machine.read_text()) if machine.exists() else {"cuts": []}
+    record = json.loads(machine.read_text(encoding="utf-8")) if machine.exists() else {"cuts": []}
     record["cuts"] += [[a, b] for a, b, _ in applied]
     record["note"] = "Cuts applied by breath_cuts; corrections treats them as part of the base."
-    machine.write_text(json.dumps(record))
+    machine.write_text(json.dumps(record), encoding="utf-8")
     return {"applied": len(applied), "review": len(review),
             "removed_s": round(sum(b - a for a, b, _ in applied) / old.rate, 1), "items": len(p.queue)}
 

@@ -223,7 +223,7 @@ def verified_digest(path, revision):
 
     key = str(Path(path).resolve())
     try:
-        known = json.loads(DIGESTS.read_text()).get(key)
+        known = json.loads(DIGESTS.read_text(encoding="utf-8")).get(key)
     except (OSError, ValueError):
         known = None
     if known and tuple(known[0]) == tuple(revision):
@@ -236,12 +236,12 @@ def verified_digest(path, revision):
     try:
         DIGESTS.parent.mkdir(parents=True, exist_ok=True)
         try:
-            table = json.loads(DIGESTS.read_text())
+            table = json.loads(DIGESTS.read_text(encoding="utf-8"))
         except (OSError, ValueError):
             table = {}
         table[key] = [list(revision), digest]
         tmp = DIGESTS.with_suffix(".tmp")
-        tmp.write_text(json.dumps(table))
+        tmp.write_text(json.dumps(table), encoding="utf-8")
         tmp.replace(DIGESTS)
     except OSError:
         pass  # only a speed-up
@@ -415,7 +415,7 @@ class Project:
         if self.manual:
             data["acoustic"] = self.queue
             data["scanned"] = self.scanned
-        with NamedTemporaryFile("w", dir=self.file.parent, delete=False) as f:
+        with NamedTemporaryFile("w", dir=self.file.parent, delete=False, encoding="utf-8") as f:
             json.dump(data, f)
         os.replace(f.name, self.file)
         self.version = self.file.stat().st_mtime_ns

@@ -37,7 +37,7 @@ def endpoint():
     if os.getenv("OPENAI_API_KEY"):
         return "https://api.openai.com"
     try:
-        url = (CONFIG / "endpoint").read_text().strip().rstrip("/")
+        url = (CONFIG / "endpoint").read_text(encoding="utf-8").strip().rstrip("/")
     except FileNotFoundError:
         raise Unavailable("Configura OPENAI_API_KEY para escuchar con Astra.") from None
     parts = urllib.parse.urlsplit(url)
@@ -148,7 +148,7 @@ def post(content, effort="low"):
     if os.getenv("OPENAI_API_KEY"):
         key = os.environ["OPENAI_API_KEY"]
     else:
-        key = os.getenv("CLIPROXY_API_KEY") or (CONFIG / "api.key").read_text().strip()
+        key = os.getenv("CLIPROXY_API_KEY") or (CONFIG / "api.key").read_text(encoding="utf-8").strip()
     body = {
         "model": LISTENER or MODEL,
         "store": False,

@@ -54,9 +54,9 @@ def fetch(url):
             raise ValueError("Browser verification required")
         if "api." in url:
             json.loads(body)
-        f.write_text(body)
+        f.write_text(body, encoding="utf-8")
         time.sleep(0.6)
-    return f.read_text()
+    return f.read_text(encoding="utf-8")
 
 
 def parse(site, body, q):
@@ -165,13 +165,13 @@ if __name__ == "__main__":
     p.add_argument("--episode", default="")
     args = p.parse_args()
     if args.channel:
-        data = json.loads(Path("config/channel.json").read_text())
+        data = json.loads(Path("config/channel.json").read_text(encoding="utf-8"))
         results = search([d["aliases"] for d in data], args.episode)
         for d, r in zip(data, results):
             r.update(playlist=d["playlist"], channel_name=d["name"])
         Path("reports").mkdir(exist_ok=True)
         Path("reports/sources.json").write_text(
-            json.dumps(results, ensure_ascii=False, indent=2) + "\n"
+            json.dumps(results, ensure_ascii=False, indent=2) + "\n", encoding="utf-8"
         )
         print(sum(bool(r["candidates"]) for r in results), "of", len(results))
     elif args.titles:

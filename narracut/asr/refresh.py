@@ -2,12 +2,13 @@
 
 import argparse
 import json
-from importlib.metadata import version
 from pathlib import Path
 
 import soundfile as sf
 
 from narracut import digest
+from narracut.asr.backend import name as backend_name
+from narracut.asr.backend import same_encoder
 from narracut.asr.literal import (
     export,
     load_model,
@@ -31,12 +32,12 @@ def shifted(part, delta):
 
 
 def run(parent, job, transcript, model, out):
-    old = json.loads(transcript.read_text())
+    old = json.loads(transcript.read_text(encoding="utf-8"))
     settings = old["settings"]
     source = job / "voice.wav"
     if (
         digest(parent / "voice.wav") != settings["source_sha256"]
-        or version("mlx-audio") != settings["backend"]
+        or not same_encoder({"backend": settings["backend"]}, {"backend": backend_name()})
         or settings["language"] != "es"
         or settings["mode"] != "verbatim"
     ):
