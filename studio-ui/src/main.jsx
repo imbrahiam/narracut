@@ -702,10 +702,16 @@ function App({ bridge }) {
       playing &&
       !file &&
       !dialog &&
-      (pos < view[0] || pos > view[1])
+      pos > view[0] + n * 0.72
     )
-      fit(pos + n * 0.4, n);
-  }, [pos]);
+      // Move the viewport while the next buffered window is already ready.
+      // Keeping the playhead away from the edge avoids a visible redraw at the
+      // exact moment it leaves the screen.
+      setView(() => {
+        const left = clamp(Math.round(pos - n * 0.32), 0, p.frames - n);
+        return [left, left + n];
+      });
+  }, [pos, playing, file, dialog, n, p?.frames]);
   async function change(args) {
     if (changing.current) return; // one edit at a time: no double confirm
     changing.current = true;
@@ -1579,7 +1585,6 @@ function App({ bridge }) {
                     resizeCut,
                     reset,
                   }}
-                  pos={file ? null : pos}
                   review={hidden ? null : item}
                   peers={file ? [] : peers}
                   territories={file ? [] : p.collab?.territories || []}

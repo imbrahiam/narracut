@@ -1,4 +1,4 @@
-import { Cursor } from "./Playhead";
+import { Cursor, playhead } from "./Playhead";
 import React, { useEffect, useLayoutEffect, useRef, useState } from "react";
 export const clamp = (v, l, r) => Math.min(r, Math.max(l, v));
 import { time } from "./time";
@@ -83,7 +83,7 @@ function beginPaint(canvas, token) {
   ctx.fillStyle = getComputedStyle(canvas).getPropertyValue(token).trim();
   return ctx;
 }
-export function Timeline({
+export const Timeline = React.memo(function Timeline({
   place,
   resizeCut,
   reset,
@@ -95,7 +95,6 @@ export function Timeline({
   setView,
   fit,
   cmd,
-  pos,
   edit,
   review,
   overview,
@@ -129,9 +128,9 @@ export function Timeline({
   const buffer = useEnvelope(cmd, p, l, r, overview);
   const visibleParts = React.useMemo(
     () => p.parts.filter(([a, b, kept]) =>
-      a < r && b > l && !(hidePastCuts && !kept && b <= (pos ?? sel[0]))
+      a < r && b > l && !(hidePastCuts && !kept && b <= (playhead.read() ?? sel[0]))
     ),
-    [p.parts, l, r, hidePastCuts, pos, sel],
+    [p.parts, l, r, hidePastCuts, sel],
   );
   const parts = React.useMemo(
     () =>
@@ -608,7 +607,7 @@ export function Timeline({
               title={"Tu último corte · " + time(t.last / p.rate, true)}
             />
           ))}
-        <Cursor frame={pos ?? sel[0]} l={l} n={n} />
+        <Cursor frame={sel[0]} l={l} n={n} />
         {peers
           .filter((peer) => peer.pos >= l && peer.pos <= r)
           .map((peer) => (
@@ -720,4 +719,4 @@ export function Timeline({
       </div>
     </div>
   );
-}
+});
