@@ -562,6 +562,7 @@ Los experimentos de `work/learning/labels-07` entrenan model-01 con las etiqueta
 | h6: etiquetas del montaje final | 0,985 | 0,602 |
 | h6b: solo cortes hasta el final de la frase | 0,987 | 0,572 |
 | h6c: h2 ajustado con etiquetas de h6b | 0,985 | 0,506 |
+| h7b: régimen de h2 (plan asistido + humanas v2) con esta sesión | 0,986 | 0,441 |
 | h2 más lo que h6b corta con certeza ≥ 0,995 | 0,982 | 0,710 |
 
 Por palabra, el modelo nuevo ordena mejor que h2: AUC 0,987 frente a 0,953. Aun así, ninguna variante supera a h2 con la política de producción, que corta del final de una frase hacia atrás. Tampoco certifican una precisión de 0,995: `strict` queda en 1,01. h2 sigue en producción.
@@ -570,4 +571,15 @@ Las causas probables son dos:
 - Las etiquetas humanas de Ejecutor solo cubren unos 15.000 de sus 35.000 unidades. h2 completó el resto con el plan asistido, que solo existe en el SSD externo.
 - Muchos cortes del montaje son interiores, y model-01 no puede representarlos.
 
-El siguiente intento sensato es reentrenar con el régimen completo de h2 más esta sesión, y medir la cadena entera (verificador y límites) con el SSD conectado.
+Con el SSD conectado se probó también h7b, el régimen completo de h2 más esta sesión, y tampoco lo supera. Recalculado con el mismo código de la tabla, h2 reproduce exactamente sus predicciones guardadas, así que la evaluación no es la causa.
+
+Esta prueba favorece a h2. El montaje partió de su plan, y las personas oyen lo que queda en el montaje, no lo que h2 ya cortó. Por eso las etiquetas «conservada» están escuchadas, pero muchas «cortada» son decisiones de h2 que nadie oyó. Las correcciones humanas explícitas son 3.475 unidades cortadas que h2 dejó y solo 64 restauradas.
+
+Medido solo con lo fiable, el resultado es este:
+- Al sumar a h2 lo que corta el modelo nuevo, cada dos descartes humanos recuperados se cortan una palabra conservada y escuchada. h6b, a 0,98, recupera 66 y corta 33.
+- Sirve como lista de avisos que Sona proponga escuchar. No sirve como corte automático.
+
+Para subir la precisión automática hace falta lo siguiente:
+- Sesiones nuevas editadas por personas.
+- Que alguien escuche una muestra de los cortes que hizo el modelo, para que también cuenten como etiquetas.
+- Más ejemplos de cortes interiores para `repairs`.
