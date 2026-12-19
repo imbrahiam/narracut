@@ -1714,15 +1714,10 @@ button[data-slot="button"][data-variant="ghost"] {
   opacity: 0;
   pointer-events: none;
 }
-.session aside {
-  transition:
-    margin-right 155ms ease-out,
-    opacity 115ms;
-}
+/* Folding the reviews takes the panel out of the layout at once: sliding it out with a
+   negative margin made the editor lurch the other way while it resized. */
 .session aside.foldReview {
-  margin-right: calc(-1 * clamp(282px, 22vw, 336px));
-  opacity: 0;
-  pointer-events: none;
+  display: none;
 }
 .mac .folded header,
 .mac .folded .workspace .railTools {
@@ -2394,6 +2389,54 @@ button[data-slot="button"][data-variant="ghost"] {
   color: var(--review);
 }
 .autoReview,
+/* The selected review: what is said, then Astra's verdict as one chip, its instruction
+   and, quieter, its reason. */
+.verdict {
+  display: grid;
+  gap: 6px;
+  max-width: 72ch;
+  margin-top: 4px;
+}
+.context .verdictChip {
+  --tone: var(--success);
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  width: fit-content;
+  padding: 4px 11px 4px 9px;
+  border-radius: var(--radius-pill);
+  background: color-mix(in srgb, var(--tone) 13%, transparent);
+  color: var(--tone);
+  font-size: 13px;
+  font-weight: 580;
+}
+.context .verdictChip svg {
+  width: 15px;
+  height: 15px;
+}
+.context .verdict.cortar .verdictChip {
+  --tone: var(--cut);
+}
+.context .verdict.restaurar .verdictChip {
+  --tone: var(--review);
+}
+.context .verdict.revisar .verdictChip {
+  --tone: var(--sub);
+}
+.context .verdict .say {
+  font-size: 15px;
+  line-height: 1.5;
+  color: var(--ink);
+}
+.context .verdict .why {
+  font-size: 14px;
+  line-height: 1.5;
+  color: var(--muted);
+}
+.context .verdict .note {
+  font-size: 13px;
+  color: var(--cut);
+}
 .closeOut {
   display: grid;
   gap: 10px;

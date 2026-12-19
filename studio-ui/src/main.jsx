@@ -121,6 +121,23 @@ const fmt = {
   flac: "FLAC · 24 bits",
 };
 const label = (i) => i.text.replace(/^#\d+\s+/, "");
+// What a review is about, in plain words, and what is said there without old machine notes.
+const KINDS = {
+  cascada: "Repetición",
+  respiración: "Respiración",
+  sonido: "Ruido",
+  trama: "Trama",
+  Prioridad: "Prioridad",
+  editorial: "Revisión",
+};
+const kind = (i) => KINDS[i.reason] || i.reason;
+function spoken(i) {
+  const text = label(i)
+    .replace(/^(cortar|mantener|restaurar|revisar|conservar|escuchar)\s+(alta|media|baja)\s*·\s*/i, "")
+    .split(/\s*·\s*Astra oyó:/)[0]
+    .trim();
+  return text || "Sin transcripción";
+}
 
 // A tip may end in " · shortcut": show that part as a key chip, not descriptive text.
 const KEY_TIP = /^(?:(?:[⌘⌃⌥⇧]|Ctrl|Alt|Shift|\/)\s*)*(?:[A-Z0-9]|F\d{1,2}|[←→↑↓]|Espacio|Esc|Enter)(?:\s*\/\s*(?:[A-Z0-9]|[←→↑↓]))*$/;
@@ -1510,7 +1527,7 @@ function App({ bridge }) {
                       {discard
                         ? "Comparar corte"
                         : item
-                          ? item.reason
+                          ? kind(item)
                           : total
                             ? "Montaje"
                             : "Edición libre"}
@@ -1551,7 +1568,7 @@ function App({ bridge }) {
                           ((sel[1] - sel[0]) / p.rate).toFixed(2) +
                           " s"
                         : item
-                          ? label(item)
+                          ? spoken(item)
                           : total
                             ? reviewing
                               ? "Astra está escuchando…"
@@ -1561,36 +1578,31 @@ function App({ bridge }) {
                             : p.name}
                     </h1>
                     {item?.review ? (
-                      <details open key={item.id}>
-                        <summary>
+                      <div className={"verdict " + item.review.accion} key={item.id}>
+                        <span className="verdictChip">
                           <AudioLines />
-                          <strong>
-                            Astra · {suggestion.title}
-                            {item.review.stale && " · escuchado antes de tu cambio"}
-                          </strong>
-                          <ChevronDown />
-                        </summary>
+                          Astra · {suggestion.title}
+                        </span>
+                        {(suggestion.detail || item.review.sugerencia) && (
+                          <p className="say">{suggestion.detail || item.review.sugerencia}</p>
+                        )}
                         {suggestion.action == null &&
                           !item.review.conflict &&
                           item.status === "human" &&
-                          ["cortar", "restaurar"].includes(
-                            item.review.accion,
-                          ) && (
-                            <p>
-                              Delimita el tramo en la onda antes de{" "}
-                              {item.review.accion}.
+                          ["cortar", "restaurar"].includes(item.review.accion) && (
+                            <p className="say">
+                              Delimita el tramo en la onda antes de {item.review.accion}.
                             </p>
                           )}
-                        {suggestion.detail && (
-                          <p className="suggestion">{suggestion.detail}</p>
+                        <p className="why">{item.review.motivo}</p>
+                        {(item.review.stale || item.review.conflict) && (
+                          <p className="note">
+                            {item.review.stale
+                              ? "Astra lo escuchó antes de tu último cambio."
+                              : "Otra escucha opinó distinto: " + item.review.conflict}
+                          </p>
                         )}
-                        <p>
-                          {item.review.motivo}
-                          {item.review.conflict && (
-                            <span>Otra escucha · {item.review.conflict}</span>
-                          )}
-                        </p>
-                      </details>
+                      </div>
                     ) : (
                       <p>
                         {discard
