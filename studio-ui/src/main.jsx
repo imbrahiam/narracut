@@ -1184,6 +1184,14 @@ function App({ bridge }) {
                   Guardado
                 </span>
               )}
+              <span
+                className="montageDuration"
+                title={`Duración del montaje: ${time(p.duration / p.rate)} de audio conservado · se actualiza con cada corte o recuperación`}
+              >
+                <Clock3 />
+                <span>Montaje</span>
+                <b>{time(p.duration / p.rate)}</b>
+              </span>
               <div className="push" />
               <Button
                 variant="ghost"
@@ -1198,11 +1206,15 @@ function App({ bridge }) {
                 }
                 onClick={() => (updateReady ? cmd("applyUpdate") : cmd("checkUpdate"))}
               >
-                <RefreshCw className={updateStatus === "checking" ? "spin" : ""} />
+                {updateStatus === "upToDate" && !updateReady ? (
+                  <CircleCheck />
+                ) : (
+                  <RefreshCw className={updateStatus === "checking" ? "spin" : ""} />
+                )}
                 <span>
                   {updateReady
                     ? `Actualizar · ${updateReady}`
-                    : `Sona ${appVersion || ""}${updateStatus === "upToDate" ? " · al día" : ""}`}
+                    : `Sona ${appVersion || ""}${updateStatus === "checking" ? " · comprobando…" : updateStatus === "upToDate" ? " · al día" : updateStatus === "error" ? " · sin conexión" : ""}`}
                 </span>
               </Button>
               <Pipeline
@@ -1421,9 +1433,7 @@ function App({ bridge }) {
                           )}
                         </Button>
                       </>
-                    ) : (
-                      <span>{time(p.duration / p.rate)} editado</span>
-                    )}
+                    ) : null}
                   </div>
                 </div>
                 <div className="tools">
