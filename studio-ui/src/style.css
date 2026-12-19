@@ -2313,6 +2313,40 @@ button[data-slot="button"][data-variant="ghost"] {
   background: var(--panel);
   color: var(--ink);
 }
+/* Internet sync: one row, icon left, state, action right. */
+.collab .sync {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 12px;
+  border-radius: var(--radius-row);
+  background: var(--rail);
+}
+.collab .sync > svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--sub);
+}
+.collab .sync > svg.warn {
+  color: var(--cut);
+}
+.collab .sync > div,
+.collab .sync > label {
+  flex: 1;
+  min-width: 0;
+  display: grid;
+  gap: 2px;
+}
+.collab .sync b {
+  font-size: 14px;
+  font-weight: 560;
+}
+.collab .sync small {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .collab .people {
   display: flex;
   flex-wrap: wrap;

@@ -63,6 +63,12 @@ El crudo se reparte en partes iguales entre las personas, nunca el montaje, así
 
 La identidad es tu nombre de colaboración, no el equipo ni la red, y no distingue mayúsculas: `Brahiam` y `brahiam` son la misma persona. Tu avatar y tu nombre aparecen al pie del panel de proyectos. Si no guardaste uno, Sona usa el nombre de tu cuenta del sistema. Si continúas en otro equipo, guarda el mismo nombre en ambos; si no, aparecerías como otra persona, aunque sin parte propia porque `reparto.json` fija las personas. La presencia sí es por equipo (`<nombre>.<equipo>.presence.json`), para que veas dónde lo dejaste en el otro. Deja que la carpeta termine de sincronizarse antes de seguir editando desde el otro equipo.
 
+### Sincronizar por internet
+
+Sin carpeta compartida, Sona sincroniza el montaje a través de un servidor propio (`narracut/studio/relay.py`, desplegado en `sona.brahiam.com` como el contenedor `sona-relay`). Solo viajan los registros de cada persona, las líneas de escucha, el reparto y los archivos que definen el proyecto (`pendientes.csv`, `palabras.json`, `draft/plan.json`); el audio nunca sale del equipo, así que cada persona necesita su copia del crudo. Mientras el proyecto está abierto, Sona intercambia cada 3 s: sube lo suyo y baja lo de los demás. Un registro solo crece, el servidor rechaza cualquier copia que no lo extienda y dos copias distintas se informan sin tocar ninguna. El equipo que preparó el montaje es el anfitrión y publica los archivos del proyecto; si cambian (por ejemplo cuando `finalize` añade avisos de trama), los demás los bajan y Sona reabre el proyecto sola.
+
+Cada equipo guarda la dirección y la clave en `sincronizar.json`, en la raíz del montaje, que nunca se sincroniza. En Colaboración, **Copiar código** da la invitación (`https://sona.brahiam.com#clave`); la otra persona abre su copia del montaje, escribe su nombre, pega el código y pulsa **Unirse**. Para un proyecto nuevo, crea su espacio con `ssh server 'docker exec sona-relay python /app/relay.py create'` y escribe la configuración del anfitrión con `sync.write_config(carpeta, "https://sona.brahiam.com", clave, True)`.
+
 ### Preparar otro equipo (o darle las instrucciones a su agente)
 
 La carpeta del montaje conserva el mismo nombre en todos los equipos y se comparte entera; la ruta completa puede diferir. La identidad del proyecto no depende de la ruta ni del nombre de la carpeta, sino de la huella del crudo, el plan y la cola, así que dos copias con el mismo contenido son el mismo proyecto.

@@ -2,6 +2,7 @@
 
 import json
 import sys
+import urllib.parse
 import threading
 import time
 from collections import Counter
@@ -28,7 +29,7 @@ from PySide6.QtWebEngineCore import QWebEnginePage, QWebEngineSettings
 from PySide6.QtWebEngineWidgets import QWebEngineView
 from PySide6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
-from . import activity, astra, collab, ingest, library, memory, output, triage
+from . import activity, astra, collab, ingest, library, memory, output, sync, triage
 from .__main__ import LABELS, Job, play
 from .acoustic import scan
 from .assistant import Assistant
@@ -141,6 +142,11 @@ class Bridge(QObject):
         self.since = time.time()
         self.poll = QTimer(self, interval=900)
         self.poll.timeout.connect(self.poll_tasks)
+        # Internet sync of the shared folder: one exchange at a time, off the UI thread.
+        self.sync_thread = None
+        self.sync_done = None
+        self.sync_at = 0.0
+        self.sync_status = {"at": None, "error": ""}
 
     @Slot(Qt.ColorScheme)
     def notify_scheme(self, scheme):
@@ -261,7 +267,83 @@ class Bridge(QObject):
         if self.learn_thread is not None:
             self.learn_thread.join(seconds)
 
+    def sync_root(self):
+        root = Path(self.p.origin) if self.p is not None else None
+        return root if root is not None and root.is_dir() else None
+
+    def poll_sync(self):
+        """Exchange the shared files with the relay every few seconds; the merge that
+        follows in poll_tasks takes in whatever arrived."""
+        root = self.sync_root()
+        if root is None or self.loader:
+            return
+        done, self.sync_done = self.sync_done, None
+        if done is not None:
+            was = self.sync_status["error"]
+            if isinstance(done, dict):
+                self.sync_status = {"at": time.time(), "error": ""}
+                if done["conflicts"]:
+                    self.sync_status["error"] = "Registros distintos en el servidor: " + ", ".join(
+                        Path(n).stem for n in done["conflicts"])
+                if done["changed"]:
+                    self.send("notice", "El proyecto cambió en otro equipo · se vuelve a abrir")
+                    self.open_project(str(root))
+                    return
+            else:
+                self.sync_status["error"] = done
+            if self.sync_status["error"] != was:
+                self.send("state", self.state())
+        if self.sync_thread is not None and self.sync_thread.is_alive():
+            return
+        if time.time() - self.sync_at < sync.INTERVAL:
+            return
+        config = sync.read_config(root)
+        if config is None:
+            return
+        self.sync_at = time.time()
+
+        def run():
+            try:
+                self.sync_done = sync.step(root, config)
+            except (OSError, ValueError) as exc:
+                self.sync_done = str(exc)
+
+        self.sync_thread = threading.Thread(target=run, daemon=True)
+        self.sync_thread.start()
+
+    def sync_state(self):
+        root = self.sync_root()
+        config = sync.read_config(root) if root is not None else None
+        if config is None:
+            return None
+        return {"host": bool(config.get("host")), "code": sync.invitation(config),
+                "server": urllib.parse.urlsplit(config["url"]).hostname, **self.sync_status}
+
+    def sync_command(self, args):
+        action, *rest = args
+        root = self.sync_root()
+        if root is None:
+            raise ValueError("Abre el montaje desde su carpeta para sincronizarlo.")
+        if action == "join":
+            code, name = (rest + [None])[:2]
+            if not isinstance(code, str):
+                raise ValueError("Pega el código de sincronización.")
+            if name:
+                collab.save_name(name)
+            sync.join(root, code)
+            self.sync_status = {"at": time.time(), "error": ""}
+            self.open_project(str(root))  # the shared logs and queue are here now
+            return None
+        if action == "leave":
+            (root / sync.CONFIG).unlink(missing_ok=True)
+            self.sync_status = {"at": None, "error": ""}
+            return None
+        raise ValueError("Acción de sincronización desconocida.")
+
     def poll_tasks(self):
+        if self.p is None:
+            return
+        self.poll_sync()
         if self.p is None:
             return
         if self.p.collab is not None and not self.loader:
@@ -640,6 +722,7 @@ class Bridge(QObject):
             if p.collab
             else None,
             "author": collab.author_name(),
+            "sync": self.sync_state(),
             "manual": p.manual,
         }
 
@@ -1243,6 +1326,9 @@ class Bridge(QObject):
                 found = self.collaboration(args)
                 if found is not None:
                     return json.dumps(found)
+            elif name == "sync":
+                if self.sync_command(args) is None and args[0] == "join":
+                    return "null"  # the project reopens with the shared files
             elif name == "hold":
                 # Pause stops new uploads for this session; resume listens to what is left.
                 self.paused = bool(args)
@@ -1330,7 +1416,7 @@ class Bridge(QObject):
                 self.stop()
             return (
                 json.dumps(self.state())
-                if name in ("change", "save", "saveas", "auto", "hold", "collab")
+                if name in ("change", "save", "saveas", "auto", "hold", "collab", "sync")
                 else "null"
             )
         except (

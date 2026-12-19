@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from "react";
-import { RotateCcw, History, TriangleAlert } from "lucide-react";
+import { RotateCcw, History, TriangleAlert, Cloud, CloudOff, Copy, Check } from "lucide-react";
 import { Button } from "./components/ui/button";
 import { samePerson } from "./Avatar";
 
@@ -16,6 +16,59 @@ function ago(seconds) {
   return new Date(seconds * 1000).toLocaleDateString();
 }
 
+// Sync over the internet: the code to invite someone, or the field to join with one.
+function Sync({ p, cmd, adopt, name }) {
+  const [code, setCode] = useState("");
+  const [copied, setCopied] = useState(false);
+  const s = p.sync;
+  if (s)
+    return (
+      <div className="sync">
+        {s.error ? <CloudOff className="warn" /> : <Cloud />}
+        <div>
+          <b>{s.error ? "Sin sincronizar" : "Sincronizado por internet"}</b>
+          <small>{s.error || (s.at ? `${s.server} · ${ago(s.at)}` : s.server)}</small>
+        </div>
+        <Button
+          size="sm"
+          variant="secondary"
+          title="Copia el código para que otra persona se una a este montaje"
+          onClick={() =>
+            cmd("copyChat", s.code).then(() => {
+              setCopied(true);
+              setTimeout(() => setCopied(false), 1600);
+            })
+          }
+        >
+          {copied ? <Check /> : <Copy />}
+          {copied ? "Copiado" : "Copiar código"}
+        </Button>
+      </div>
+    );
+  return (
+    <form
+      className="sync"
+      onSubmit={(e) => {
+        e.preventDefault();
+        cmd("sync", ["join", code, name || null]).then((d) => d && adopt(d));
+      }}
+    >
+      <Cloud />
+      <label>
+        ¿Te invitaron? Pega el código
+        <input
+          value={code}
+          placeholder="https://sona.brahiam.com#…"
+          onChange={(e) => setCode(e.target.value)}
+        />
+      </label>
+      <Button type="submit" size="sm" variant="secondary" disabled={!code.includes("#") || p.manual}>
+        Unirse
+      </Button>
+    </form>
+  );
+}
+
 // Shared editing: who is working, every change in order, and safe ways back.
 export function Collab({ p, cmd, adopt }) {
   const [name, setName] = useState(p.collab?.author || p.author || "");
@@ -28,6 +81,7 @@ export function Collab({ p, cmd, adopt }) {
   const act = (args) => cmd("collab", args).then((d) => d && adopt(d));
   if (!shared)
     return (
+      <div className="collab">
       <form
         className="collab"
         onSubmit={(e) => {
@@ -62,9 +116,12 @@ export function Collab({ p, cmd, adopt }) {
           <p className="explain">Abre un montaje con carpeta para colaborar.</p>
         )}
       </form>
+      <Sync {...{ p, cmd, adopt, name }} />
+      </div>
     );
   return (
     <div className="collab">
+      <Sync {...{ p, cmd, adopt, name }} />
       <div className="people">
         {shared.people.map((person) => {
           const zone = shared.territories?.find((t) => samePerson(t.author, person.name));
