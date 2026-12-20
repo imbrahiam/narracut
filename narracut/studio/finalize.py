@@ -1,6 +1,6 @@
 """Finish a montage without a person in the loop, ready for a final listen and export.
 
-    python -m narracut.studio.finalize PROJECT [--rounds 3] [--no-story] [--decidir]
+    python -m narracut.studio.finalize PROJECT [--rounds 3] [--no-story] [--revisar]
 
 1. Astra listens to every open review and its exact cuts and restores are applied,
    whatever the certainty except "baja". They are machine edits: corrections never
@@ -12,7 +12,8 @@
    sentences, lost names, repeated sentences, jumps. Each flag becomes a review ("trama")
    that Astra hears and fixes like the rest.
 
-With --decidir nobody reviews after Astra: it may not answer "revisar", it decides as the
+With --revisar the older review-first mode is enabled. By default nobody reviews after Astra:
+it may not answer "revisar", it decides as the
 video's editor what belongs in the recap, and its exact cuts and restores are applied whatever
 the certainty or length. Open verdicts from earlier ordinary listenings are heard again to be
 decided; resolved ones stand.
@@ -342,8 +343,8 @@ if __name__ == "__main__":
     ap.add_argument("--no-story", action="store_true")
     ap.add_argument("--oyente", metavar="MODELO",
                     help="otro modelo con audio que escucha en lugar de Astra; lo ya escuchado se conserva")
-    ap.add_argument("--decidir", action="store_true",
-                    help="Astra decide y edita sin revisión humana, con cualquier certeza o duración")
+    ap.add_argument("--revisar", action="store_true",
+                    help="conservar la cola de revisión humana en vez del cierre automático")
     ap.add_argument("--wait", type=int, metavar="MINUTOS",
                     help="si Astra se queda sin cuota, reintentar cada MINUTOS hasta terminar")
     args = ap.parse_args()
@@ -352,7 +353,7 @@ if __name__ == "__main__":
         astra.LISTENER = args.oyente
     while True:
         done = run(args.project, args.rounds, args.workers, not args.no_story, log=say,
-                   decide=args.decidir)
+                   decide=not args.revisar)
         if done["status"] == "listo":
             break
         if not args.wait:
