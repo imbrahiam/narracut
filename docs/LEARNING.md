@@ -626,3 +626,27 @@ Para subir la precisión automática hace falta lo siguiente:
 - Sesiones nuevas editadas por personas.
 - Que alguien escuche una muestra de los cortes que hizo el modelo, para que también cuenten como etiquetas.
 - Más ejemplos de cortes interiores para `repairs`.
+
+## 08 · Priorizar escuchas de cortes omitidos en Windows
+
+`review_rank` crea un CSV aparte para escuchar lo que quedó en el borrador. No modifica el montaje, la cola de Sona ni los pesos de h2. Usa un proyecto con `features`, `prosody`, `proposals` y `draft` de la misma ejecución. Para entrenar, genera el JSON y el NPY juntos con `corrections` a partir de la instantánea revisada y conserva ambos archivos juntos.
+
+```powershell
+$L = 'work/learning'
+$P = "$L/para-no-morir-2"
+$D = "$L/labels-08-$(Get-Date -Format yyyyMMdd-HHmmss)"
+uv run --no-sync python -m narracut.learning.corrections $P/entrenamiento/20261219-190838-brahiam-final.json $P/features/features.npz $D.json
+uv run --no-sync python -m narracut.learning.review_rank fit $P $D.json $D
+uv run --no-sync python -m narracut.learning.review_rank rank $L/win-local-1222 $D $D/excerpt.csv
+```
+
+LightGBM aprende qué palabras del borrador cortó una persona. Usa las puntuaciones de h2, las medidas de voz y el contexto de dos unidades a cada lado. Una palabra sin corrección registrada cuenta como ejemplo negativo solo para ordenar la escucha. El primer grupo de 50 intervenciones mantiene el orden del máximo de `blend` entre las palabras conservadas. En las demás se suma el máximo riesgo estimado y la mitad del máximo de `blend`. Las columnas de tiempo indican el intervalo en el original a 48 kHz.
+
+En Para no morir 2 se entrenó con 40.543 unidades del primer 70 % de las intervenciones. El último 22 % contiene 1.522 intervenciones con material conservado, 133 con algún corte humano. La sección final también se consultó para comparar variantes, así que es una medición de desarrollo. La duración suma los intervalos propuestos en el crudo y excluye el tiempo de operación.
+
+| Primeras 100 escuchas | Intervenciones con corte humano | Unidades que se cortaron a mano | Audio |
+| --- | ---: | ---: | ---: |
+| Orden por máximo de blend | 30 | 83 | 170,15 s |
+| Prioridad 08 | 32 | 122 | 158,78 s |
+
+Con 200 escuchas ambos órdenes encuentran 55 intervenciones corregidas. El nuevo reúne 225 unidades cortadas frente a 174. Se necesita otra grabación revisada para comprobar si la mejora se mantiene. Las puntuaciones no autorizan cortes automáticos.
