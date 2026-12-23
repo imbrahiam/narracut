@@ -24,7 +24,7 @@ class SyncThroughRelay(unittest.TestCase):
         self.host, self.guest = tmp / "mac", tmp / "pc"
         for root in (self.host, self.guest):
             (root / "colaboracion").mkdir(parents=True)
-        (self.host / "pendientes.csv").write_text("unidad,riesgo\n1,cascada\n")
+        (self.host / "pendientes.csv").write_bytes(b"unidad,riesgo\n1,cascada\n")
         (self.host / "colaboracion" / "brahiam.jsonl").write_text('{"seq":1}\n')
         (self.host / "colaboracion" / "brahiam.Mac.presence.json").write_text('{"pos":1}')
         (self.host / "colaboracion" / "brahiam.studio.json").write_text("{}")  # a local view
@@ -54,14 +54,14 @@ class SyncThroughRelay(unittest.TestCase):
 
     def test_growing_files_send_only_what_was_added(self):
         heard = self.host / "colaboracion" / "Astra.escuchas"
-        heard.write_text('{"file":"1"}\n')
+        heard.write_bytes(b'{"file":"1"}\n')
         sync.step(self.host, self.config, device="Mac")
         sent = []
         relay_ = sync.Relay(self.url, self.token)
         original = relay_.append
         relay_.append = lambda name, at, tail: (sent.append((name, at, tail)), original(name, at, tail))
-        with heard.open("a") as f:
-            f.write('{"file":"2"}\n')
+        with heard.open("ab") as f:
+            f.write(b'{"file":"2"}\n')
         sync.step(self.host, self.config, relay=relay_, device="Mac")
         self.assertEqual(sent, [("colaboracion/Astra.escuchas", 13, b'{"file":"2"}\n')])
         self.assertEqual(relay_.get("colaboracion/Astra.escuchas"), heard.read_bytes())

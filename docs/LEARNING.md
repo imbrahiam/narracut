@@ -51,6 +51,49 @@ uv run python -m narracut.learning.setup check
 
 Los modelos entrenados son privados y nunca entran en el repositorio. En un equipo que los tenga, `setup pack pesos.zip` los empaqueta junto con sus huellas, y el paquete viaja a mano. Después, los comandos de [Audio nuevo de varias horas](#audio-nuevo-de-varias-horas) funcionan igual, con `uv run python` en lugar de `$PY`. `NARRACUT_ASR_BACKEND=torch` o `=mlx` fuerza el motor.
 
+### Desarrollo y entrenamiento desde PowerShell
+
+En Windows x64 usa la raíz del clon. Para desarrollar Sona y entrenar en el mismo entorno, instala ambos extras. Si hace falta FFmpeg, el siguiente bloque deja una copia del ejecutable incluido en Studio dentro del entorno. Repite el bloque si recreas `.venv`.
+
+```powershell
+uv sync --locked --extra model --extra studio
+if (!(Get-Command ffmpeg -ErrorAction SilentlyContinue) -and !(Test-Path .venv/Scripts/ffmpeg.exe)) {
+    $exe = uv run --no-sync python -c "import imageio_ffmpeg; print(imageio_ffmpeg.get_ffmpeg_exe())"
+    Copy-Item $exe .venv/Scripts/ffmpeg.exe
+}
+uv run --no-sync python -m narracut.learning.setup check
+npm.cmd --prefix studio-ui ci
+npm.cmd --prefix studio-ui run build
+uv run --no-sync python -m unittest
+```
+
+Con los dos codificadores y los pesos h2 instalados, este flujo procesa un WAV PCM16 a 48 kHz sin conexión a ChatGPT. Usa un identificador de sesión propio y una carpeta de salida nueva. `cascade-local` conserva las decisiones del modelo local y deja cada caso dudoso en la cola de Sona. `cascade` también pide escuchas externas y necesita una sesión configurada.
+
+```powershell
+$L = 'work/learning'
+$D = "$L/labels-05"
+$Out = "$L/mi-obra"
+uv run --no-sync python -m narracut.learning C:/Audio/crudo.wav $Out --session mi-obra-01 --model $D/model-01h2 --verifier $D/model-02h2 --boundary-model $D/model-03h2 --blend-threshold 0.65 --render cascade-local
+if ($LASTEXITCODE -eq 0) {
+    uv run --no-sync python -m narracut.studio.prepare $Out --breaths $L/labels-06/respiraciones.json
+}
+```
+
+El entrenamiento usa PyTorch con CUDA o CPU en Windows y MLX en Apple Silicon. Los dos producen archivos safetensors compatibles con la inferencia en NumPy. Cada entrenamiento puede dar pesos y métricas distintos. Para reproducir las tres etapas con Ejecutor, conserva las carpetas privadas de características, pares y prosodia, las etiquetas v2 y los archivos originales `raw.json`, `plan.json` y `timeline.csv` de la sesión. Mantén sus bytes intactos para validar las huellas. El paquete de pesos por sí solo sirve para inferencia.
+
+```powershell
+$L = 'work/learning'
+$E = "$L/ejecutor"
+$R = 'work/independent/ejecutor/release'
+$H = "$L/labels-05/ejecutor-human-v2.npy"
+$D = "$L/candidato-$(Get-Date -Format yyyyMMdd-HHmmss)"
+uv run --no-sync python -m narracut.learning.train $E $R $D/model-01 --human $H
+uv run --no-sync python -m narracut.learning.verifier fit $E $L/verifier-02/ejecutor $R $D/model-02 --human $H
+uv run --no-sync python -m narracut.learning.boundaries fit $E $L/verifier-02/ejecutor $L/verifier-03/ejecutor $R $D/model-03 --human $H
+```
+
+Evalúa los tres candidatos en otra sesión antes de sustituir h2. Para probarlos usa las tres rutas de salida en `--model`, `--verifier` y `--boundary-model`.
+
 ## Cómo se revisa y aprende
 
 1. Escucha el crudo con las tomas anteriores y posteriores. En `review.csv` están todas las intervenciones, sin mostrar el veredicto del modelo. La prioridad combina desacuerdo, incertidumbre y una muestra aleatoria del 5 % para auditar puntos ciegos. En `predictions/review.csv` hay una lista más corta con las propuestas y sus motivos. Las dos usan segundos del original e índices `unit` desde cero.

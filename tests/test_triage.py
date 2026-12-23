@@ -79,6 +79,8 @@ class TriageTests(unittest.TestCase):
 
     def test_conflict(self):
         self.p.queue[0] = (48000, 48000, "editorial", "duda")
+        self.enterContext(patch.object(triage.astra, "HOME", self.root))
+        (self.root / "astra").mkdir()
         with patch.object(
             triage.astra,
             "review",

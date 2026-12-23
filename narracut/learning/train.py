@@ -4,18 +4,16 @@ import argparse
 import json
 from pathlib import Path
 
-import mlx.core as mx
-import mlx.optimizers as optim
 import numpy as np
-from mlx import nn
 from scipy.optimize import minimize_scalar
 from scipy.special import expit
 
 from narracut import digest
+from narracut.asr import backend
 from narracut.audio.edit_map import job_metadata
 from narracut.learning.features import load
 from narracut.learning.feedback import supervised
-from narracut.learning.model import Editor, columns, logits, standardize
+from narracut.learning.model import Editor, columns, frozen, logits, standardize
 from narracut.learning.policy import (
     decide,
     labels,
@@ -43,6 +41,33 @@ def split(units):
     ]
 
 
+def mlx_trainer(x, y, dev_x, seed):
+    import mlx.core as mx
+    import mlx.optimizers as optim
+    from mlx import nn
+
+    mx.random.seed(seed)
+    net = Editor(x.shape[1])
+    optimizer = optim.AdamW(learning_rate=0.002, weight_decay=0.02)
+
+    def loss(model, inputs, targets):
+        ll = nn.losses.binary_cross_entropy(
+            model(inputs), mx.maximum(0, targets), reduction="none"
+        )
+        return mx.mean(ll * (targets >= 0))
+
+    grad = nn.value_and_grad(net, loss)
+    x, y = mx.array(x), mx.array(y, dtype=mx.float32)
+
+    def step(indices):
+        idx = mx.array(indices)
+        _, grads = grad(net, x[idx], y[idx])
+        optimizer.update(net, grads)
+        mx.eval(net.parameters(), optimizer.state)
+
+    return net, step, lambda: logits(net, dev_x)
+
+
 def fit(x, y, dev_x, dev_y, dest, seed, additional):
     length = len(x)
     extra = []
@@ -58,19 +83,12 @@ def fit(x, y, dev_x, dev_y, dest, seed, additional):
         x = np.concatenate((x, xx))
         y = np.concatenate((y, yy))
         offset += len(yy)
-    mx.random.seed(seed)
     rng = np.random.default_rng(seed)
-    net = Editor(x.shape[1])
-    optimizer = optim.AdamW(learning_rate=0.002, weight_decay=0.02)
+    trainer = mlx_trainer
+    if backend.chosen() == backend.TORCH:
+        from narracut.learning.torch_editor import trainer
 
-    def loss(model, inputs, targets):
-        ll = nn.losses.binary_cross_entropy(
-            model(inputs), mx.maximum(0, targets), reduction="none"
-        )
-        return mx.mean(ll * (targets >= 0))
-
-    grad = nn.value_and_grad(net, loss)
-    x, y = mx.array(x), mx.array(y, dtype=mx.float32)
+    net, step, validate = trainer(x, y, dev_x, seed)
     known = dev_y >= 0
     best = np.inf
     for epoch in range(26):
@@ -78,11 +96,8 @@ def fit(x, y, dev_x, dev_y, dest, seed, additional):
         starts = np.arange(int(rng.integers(0, 192)), length - 192, 192)
         starts = rng.permutation(np.concatenate([starts, np.asarray(extra, dtype=int)]))
         for pos in range(0, len(starts), 12):
-            idx = mx.array(starts[pos : pos + 12, None] + np.arange(192))
-            _, grads = grad(net, x[idx], y[idx])
-            optimizer.update(net, grads)
-            mx.eval(net.parameters(), optimizer.state)
-        z = logits(net, dev_x)
+            step(starts[pos : pos + 12, None] + np.arange(192))
+        z = validate()
         error = float(np.mean((np.logaddexp(0, z) - z * dev_y)[known]))
         if not np.isfinite(error):
             raise ValueError("Nonfinite validation loss")
@@ -92,8 +107,7 @@ def fit(x, y, dev_x, dev_y, dest, seed, additional):
             net.save_weights(str(dest))
         elif epoch >= selected + 5:
             break
-    net.load_weights(str(dest))
-    return net, selected + 1, best
+    return frozen(dest), selected + 1, best
 
 
 def train(folder, job, out, *, seeds=3, feedback=(), human=None):
@@ -131,7 +145,7 @@ def train(folder, job, out, *, seeds=3, feedback=(), human=None):
         enc, rows, features = load(directory)
         if enc["source"] == meta["source"] or enc["source"] in result["feedback"]:
             raise ValueError("Duplicate source in feedback")
-        if any(enc[k] != v for k, v in result["encoder"].items()):
+        if not backend.same_encoder(result["encoder"], enc):
             raise ValueError("Different speech encoder")
         reviewed = supervised(sheet, enc, rows)
         extra.append((features, reviewed))

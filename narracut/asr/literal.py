@@ -229,7 +229,7 @@ def export(folder, parts, rate, job=None):
     ]:
         path = folder / filename
         temp = path.with_suffix(path.suffix + ".tmp")
-        temp.write_text(data, encoding="utf-8")
+        temp.write_text(data, encoding="utf-8", newline="")
         temp.replace(path)
     save(folder / "warnings.json", warnings)
     if job:

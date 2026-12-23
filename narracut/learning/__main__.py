@@ -8,6 +8,7 @@ from narracut.asr.utterances import run as transcribe
 from narracut.audio.raw_edit import run as render
 from narracut.learning import (
     boundaries,
+    cascade,
     context_repairs,
     guard,
     prosody,
@@ -108,6 +109,7 @@ def main():
             "guarded",
             "context",
             "cascade",
+            "cascade-local",
         ],
     )
     args = p.parse_args()
@@ -115,7 +117,9 @@ def main():
     pred = dest / "predictions"
     features = dest / "features"
     parts = dest / "speech" / "utterances.json"
-    if args.render == "cascade":
+    if args.render == "cascade-local" and args.cascade:
+        p.error("--cascade requests external listening and conflicts with cascade-local")
+    if args.render in ("cascade", "cascade-local"):
         args.cascade = True
     use_repairs = args.repairs or args.cascade or args.render in (
         "repairs",
@@ -198,10 +202,15 @@ def main():
                 args.second_encoder,
                 dest / "context",
             )
-    if args.cascade:
+    if args.render == "cascade-local":
+        print(cascade.run(
+            parts, dest / "context" / "context.json", dest / "proposals" / "scores.npz",
+            [], dest / "cascade",
+        ))
+    elif args.cascade:
         listen(args, parts, dest)
     if args.render:
-        if args.render == "cascade":
+        if args.render in ("cascade", "cascade-local"):
             render(args.source, parts, dest / "draft", dest / "cascade" / "decisions.json")
             return
         if args.render in ("repairs", "guarded", "context"):
@@ -225,7 +234,7 @@ def listen(args, parts, dest):
     import soundfile as sf
 
     from narracut.asr.utterances import levels
-    from narracut.learning import adjudicate, cascade
+    from narracut.learning import adjudicate
 
     spec = json.loads(parts.read_text(encoding="utf-8"))["parts"]
     decisions = dest / "context" / "context.json"

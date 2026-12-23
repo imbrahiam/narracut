@@ -1,6 +1,7 @@
 """The model runs without mlx: numpy inference, the torch port's pieces, engine choice."""
 
 import hashlib
+import importlib.util
 import json
 import os
 import struct
@@ -67,6 +68,28 @@ class NumpyEditor(unittest.TestCase):
             got = model.logits(net, x)
             self.assertEqual(got.shape, (70,))
             np.testing.assert_allclose(got, naive({k: v.astype(np.float32) for k, v in w.items()}, x), rtol=1e-4, atol=1e-3)
+
+
+@unittest.skipUnless(importlib.util.find_spec("torch"), "requires the torch model extra")
+class TorchTraining(unittest.TestCase):
+    def test_training_step_and_portable_checkpoint(self):
+        from narracut.learning.torch_editor import trainer
+
+        rng = np.random.default_rng(19)
+        for width in (25, 40):
+            with self.subTest(width=width), tempfile.TemporaryDirectory() as tmp:
+                x = rng.normal(size=(384, width)).astype(np.float32)
+                y = rng.integers(-1, 2, size=len(x))
+                net, step, validate = trainer(x, y, x[:70], 71)
+                before = validate()
+                net.train()
+                step(np.arange(384).reshape(2, 192))
+                expected = validate()
+                self.assertFalse(np.array_equal(before, expected))
+                path = Path(tmp) / "net.safetensors"
+                net.save_weights(path)
+                actual = model.logits(model.frozen(path), x[:70])
+                np.testing.assert_allclose(actual, expected, rtol=1e-4, atol=1e-5)
 
 
 class TorchPortPieces(unittest.TestCase):

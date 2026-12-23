@@ -66,7 +66,7 @@ class StudioTests(unittest.TestCase):
         (draft / "plan.json").write_text(json.dumps(dict(raw, spans=[(0, 48000)])))
         (self.root / "spots" / "pendientes.csv").write_text(
             "unidad,riesgo,inicio_original_s,fin_original_s,posicion_montaje_s,texto,decision\n"
-            "7,duda,0.25,0.5,,hola,\n3,punto,0.75,,,adiós,\n"
+            "7,duda,0.25,0.5,,hola,\n3,punto,0.75,,,adiós,\n", encoding="utf-8"
         )
         q = Project(self.root / "spots").queue
         self.assertEqual([x[:2] for x in q], [(12000, 24000), (36000, 36000)])

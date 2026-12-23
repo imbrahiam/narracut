@@ -239,6 +239,17 @@ class HumanCorrections(unittest.TestCase):
 
 
 class Cascade(unittest.TestCase):
+    def test_local_cascade_keeps_draft_and_queues_every_uncertain_case(self):
+        from narracut.learning.cascade import resolve
+
+        parts = [{"text": "así", "words": [[0, 480, "así"]]} for _ in range(2)]
+        draft = {"mode": "explicit", "overrides": {"0": 0}}
+        uncertain = {0: (0, 0.85, 0), 1: (0, 0.4, None)}
+        result, queue, resolved = resolve(draft, uncertain, {}, parts, 48000)
+        self.assertEqual(result, draft)
+        self.assertEqual(resolved, {0: "human", 1: "human"})
+        self.assertEqual([row["recommendation"] for row in queue], ["escuchar"] * 2)
+
     def test_listening_resolves_only_confident_and_backed_cases(self):
         from narracut.learning.cascade import resolve
 

@@ -1,8 +1,7 @@
 """Small non-causal residual temporal network on frozen speech and word context.
 
 Inference is plain numpy, so a frozen model runs anywhere (Windows included): `frozen` reads
-its safetensors and `logits` runs it. Training uses the same network in mlx (`Editor`),
-which needs Apple Silicon; it is imported only when a model is trained.
+its safetensors and `logits` runs it. Training uses MLX on Apple Silicon and PyTorch elsewhere.
 """
 
 import json

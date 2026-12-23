@@ -88,7 +88,7 @@ class LiteralTests(unittest.TestCase):
         self.assertIn(
             "00:00:00,100 --> 00:00:00,850", (dest / "transcript.srt").read_text()
         )
-        self.assertIn("4800,16800,Así", (dest / "words.csv").read_text())
+        self.assertIn("4800,16800,Así", (dest / "words.csv").read_text(encoding="utf-8"))
         self.assertEqual(json.loads((dest / "warnings.json").read_text()), [])
 
     def test_active_gaps(self):
@@ -147,7 +147,7 @@ class LiteralTests(unittest.TestCase):
             json.dumps({"settings": {}, "checks": [dict(row, retry="mañana")]})
         )
         compare(a, b, c)
-        self.assertIn("hoy,hoy hoy,mañana,ayer", c.read_text())
+        self.assertIn("hoy,hoy hoy,mañana,ayer", c.read_text(encoding="utf-8-sig"))
         b.write_text(
             json.dumps({"settings": {"source_sha256": "other"}, "checks": [row]})
         )
