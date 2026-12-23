@@ -8,8 +8,8 @@ window by window, as audio plus numbered words, and says what must go:
    both cut it, so one bad window cannot lose a sentence.
 2. A last listen of the finished montage, end to end, that fixes what is still audible.
 3. Each new join is heard, and cut at another point if it clips a word or sounds abrupt.
-4. The places where the passes disagreed, or where the last listen was not sure, become
-   the review queue. Everything else needs no person.
+4. The places where the passes disagreed, where the last listen was not sure, or whose
+   join still sounds wrong become the review queue. Everything else needs no person.
 
 Audio a person edited or confirmed is never touched. Answers are cached in `lectura/`, so
 a run that stops for lack of quota resumes where it was. docs/LEARNING.md, section 09, has
@@ -244,14 +244,24 @@ class Reader:
             fixes += found or []
         return fixes
 
-    def join(self, i, j):
-        """The cut of words i..j whose join sounds natural, listening to each way in turn."""
+    def join(self, i, j, spans):
+        """(cut, bad): the cut of words i..j whose join sounds best among its placements,
+        heard with what stays around it in `spans`, and whether it still sounds wrong."""
         ways, best = placements(self.p, self.words, i, j), None
+        # `spans` already has this cut at its first placement: undo it, up to the words
+        # beside it, so that each placement is heard with its own edges.
+        middle = lambda k: (self.words[k][0] + self.words[k][1]) // 2  # noqa: E731
+        lo = middle(i - 1) if i else 0
+        hi = middle(j + 1) if j + 1 < len(self.words) else self.p.total
+        spans = modify(spans, lo, hi, False)
+        for a, b in self.p.spans:
+            if a < hi and b > lo:
+                spans = modify(spans, max(a, lo), min(b, hi), True)
         for a, b in ways:
-            left = mono(self.p, [(0, self.p.total)], max(0, round(a - JOIN * self.p.rate)), a) if a else []
-            right = mono(self.p, [(0, self.p.total)], b, min(self.p.total, round(b + JOIN * self.p.rate)))
+            left = mono(self.p, beside(spans, a, JOIN * self.p.rate, before=True), 0, a)
+            right = mono(self.p, beside(spans, b, JOIN * self.p.rate, before=False), b, self.p.total)
             if len(left) < RATE // 2 or len(right) < RATE // 2:
-                return a, b  # the edge of the recording
+                return (a, b), False  # the edge of the recording
             fade = np.linspace(0, 1, 48, dtype="float32")
             left[-48:] *= fade[::-1]
             right[:48] *= fade
@@ -269,7 +279,24 @@ class Reader:
                 best = level, (a, b)
             if level <= 1:
                 break
-        return best[1] if best else next(iter(ways), None)
+        if best is None:  # nobody heard it
+            return next(iter(ways), None), bool(ways)
+        return best[1], best[0] >= 2
+
+
+def beside(spans, at, length, before):
+    """The last (or first) `length` samples of `spans` before (or after) a sample."""
+    out, left = [], int(length)
+    for a, b in reversed(spans) if before else spans:
+        a, b = (a, min(b, at)) if before else (max(a, at), b)
+        if b <= a:
+            continue
+        a, b = (max(a, b - left), b) if before else (a, min(b, a + left))
+        out.append((a, b))
+        left -= b - a
+        if left <= 0:
+            break
+    return sorted(out)
 
 
 def ranges(listed, first, last, clip=True):
@@ -310,10 +337,13 @@ def placements(p, words, i, j):
     about 14 ms before the next one, but the recogniser's times can be off by a syllable."""
     ms = p.rate / 1000
     start, stop = words[i][0], words[j][1]
+    # Every placement removes the centre of the first and last word, and never reaches the
+    # centre of a neighbour: that is what counts as heard.
+    first, last = (words[i][0] + words[i][1]) // 2, (words[j][0] + words[j][1]) // 2 + 1
     before = words[i - 1][1] if i else 0
     if j + 1 >= len(words) or words[j + 1][0] - stop >= p.rate:  # a long pause follows: it stays
         b = min(p.total, round(stop + 50 * ms))
-        a = quietest(p, max(start - 20 * ms, before - 10 * ms), start + 60 * ms, start)
+        a = min(first, quietest(p, max(start - 20 * ms, before - 10 * ms), start + 60 * ms, start))
         return [(a, b)] if b > a else []
     after = words[j + 1][0]
     far = max(stop, after - 90 * ms) if stop < after - 20 * ms else after - 60 * ms
@@ -326,6 +356,9 @@ def placements(p, words, i, j):
          quietest(p, far, after + 20 * ms, after - 14 * ms, 3.0)),
         (round(before + 20 * ms) if start - before < 60 * ms else round(start - 10 * ms), round(after - 14 * ms)),
     ]
+    following = (words[j + 1][0] + words[j + 1][1]) // 2
+    preceding = (words[i - 1][0] + words[i - 1][1]) // 2 + 1 if i else 0
+    ways = [(max(preceding, min(a, first)), min(max(b, last), following)) for a, b in ways]
     return [(a, b) for a, b in dict.fromkeys(ways) if b > a]
 
 
@@ -358,9 +391,12 @@ def human(p):
 
 
 def outside(found, guard, shortest):
-    """`found` without the parts a person settled. Slivers under `shortest` are dropped."""
+    """`found` without the parts a person settled, whose slivers under `shortest` are dropped."""
     out = []
     for a, b in found:
+        if not any(x < b and y > a for x, y in guard):
+            out.append((a, b))
+            continue
         for x, y in guard:
             if y <= a or x >= b:
                 continue
@@ -395,16 +431,18 @@ def respect(words, keep, now, guard):
     return np.where(settled, now, keep)
 
 
-def doubts(p, words, first, second, fixes, unread):
+def outstanding(p, words, split, fixes, rough, unread, guard):
     """Spots worth a person's ear, as (a, b, note) in samples: where the passes disagreed,
-    fixes of the last listen that were not certain, and windows that got no answer."""
+    fixes of the last listen that were not certain, joins that still sound wrong, and
+    stretches that got no answer."""
     text = lambda i, j: " ".join(w[2] for w in words[i : j + 1])[:90]  # noqa: E731
     spots = [(words[i][0], words[j][1], "duda entre cortar y dejar · " + text(i, j))
-             for i, j in runs(first != second)]
+             for i, j in runs(split)]
     for fix in fixes:
         if fix["sure"] < SURE:
             at = [i for pair in fix["cut"] + fix["restore"] for i in pair]
             spots.append((words[min(at)][0], words[max(at)][1], f"{fix['kind']} · {fix['heard']}"))
+    spots += [(words[i][0], words[j][1], "empalme dudoso al quitar · " + text(i, j)) for i, j in rough]
     spots += [(words[i][0], words[j][1], "tramo sin leer · escúchalo entero") for i, j in unread]
     out = []
     for a, b, note in sorted(spots):
@@ -412,7 +450,8 @@ def doubts(p, words, first, second, fixes, unread):
             out[-1] = (out[-1][0], max(b, out[-1][1]), out[-1][2])
         else:
             out.append((a, b, note))
-    return out
+    # A person already settled the rest.
+    return [s for s in out if 2 * sum(b - a for a, b in outside([s[:2]], guard, 1)) > s[1] - s[0]]
 
 
 def run(p, request=None, workers=5, log=print):
@@ -425,18 +464,23 @@ def run(p, request=None, workers=5, log=print):
         log(f"lectura {n} de {len(PASSES)}: {int(answers[-1][0].sum())} palabras fuera")
     now = heard_words(words, p.spans)
     (one, known_one), (two, known_two) = answers
-    # A pass that got no answer somewhere follows the other; with neither, nothing changes.
-    first = np.where(known_one, one, np.where(known_two, two, ~now))
-    second = np.where(known_two, two, first)
+    # A pass that got no answer somewhere votes for what the montage has now, so one pass
+    # alone never cuts, and what it would have cut is queued as a disagreement.
+    first, second = np.where(known_one, one, ~now), np.where(known_two, two, ~now)
+    unread = runs(~known_one & ~known_two)
+    reader.unread = []
     guard = human(p)
     keep = respect(words, ~(first & second), now, guard)
     # The last listen belongs to these decisions: closing the same montage again reuses it.
-    done = reader.folder / f"final-{hashlib.sha256(keep.tobytes()).hexdigest()[:24]}.json"
+    stamp = hashlib.sha256(keep.tobytes() + (FINAL + astra.MODEL).encode()).hexdigest()[:24]
+    done = reader.folder / f"final-{stamp}.json"
     if done.exists():
         fixes = json.loads(done.read_text(encoding="utf-8"))
     else:
         fixes = reader.last_listen(simulated(p, words, keep, guard), keep)
-        done.write_text(json.dumps(fixes, ensure_ascii=False), encoding="utf-8")
+        if not reader.unread:  # a stretch nobody could hear is tried again next time
+            done.write_text(json.dumps(fixes, ensure_ascii=False), encoding="utf-8")
+    unread += reader.unread
     for fix in fixes:
         for back, value in (("restore", True), ("cut", False)):
             for a, b in fix[back]:
@@ -446,13 +490,15 @@ def run(p, request=None, workers=5, log=print):
     guard, now = human(p), heard_words(words, p.spans)
     keep = respect(words, keep, now, guard)
     fresh = runs(now & ~keep)
-    joins = dict(zip(fresh, reader.map(lambda pair: reader.join(*pair), fresh)))
-    log(f"empalmes escuchados: {len(fresh)}")
+    planned = simulated(p, words, keep, guard)
+    joins = dict(zip(fresh, reader.map(lambda pair: reader.join(*pair, planned), fresh)))
+    rough = [pair for pair, (_, bad) in joins.items() if bad]
+    log(f"empalmes escuchados: {len(fresh)}, {len(rough)} dudosos")
     p.merge()
-    carry_out(p, words, keep, human(p), lambda i, j: joins.get((i, j)) or next(iter(placements(p, words, i, j)), None))
-    spots = doubts(p, words, first, second, fixes, reader.unread)
+    carry_out(p, words, keep, human(p), lambda i, j: joins[i, j][0] if (i, j) in joins else next(iter(placements(p, words, i, j)), None))
+    spots = outstanding(p, words, first != second, fixes, rough, unread, human(p))
     return spots, {
         "words": len(words), "kept": int(heard_words(words, p.spans).sum()), "fixes": fixes,
-        "disagreements": len(runs(first != second)), "unread": reader.unread,
+        "disagreements": len(runs(first != second)), "joins": len(fresh), "rough_joins": len(rough), "unread": unread,
         "seconds": round(time.time() - started),
     }

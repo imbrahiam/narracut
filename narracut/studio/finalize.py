@@ -212,45 +212,17 @@ def add_reviews(root, p, problems):
     return q
 
 
-def replace_reviews(root, p, spots):
-    """The queue after the whole recording was decided: what people confirmed, then the
-    doubtful spots. The flags of the local model are settled and leave the queue."""
-    pending = root / "pendientes.csv"
-    with pending.open(encoding="utf-8") as f:
-        rows = list(csv.DictReader(f))
-    first = len(p.queue) - len(rows)  # reviews that do not come from this file go before it
-    kept = [i for i in range(len(rows)) if str(first + i) in p.checked]
-    checked = {str(i): p.checked[str(i)] for i in range(first) if str(i) in p.checked}
-    checked |= {str(first + n): p.checked[str(first + i)] for n, i in enumerate(kept)}
-    fields = list(dict.fromkeys(["unidad", "riesgo", "inicio_original_s", "fin_original_s",
-                                 "posicion_montaje_s", "texto", "decision", *(rows[0] if rows else [])]))
-    rows = [rows[i] for i in kept] + [
-        {"riesgo": readthrough.KEY, "inicio_original_s": round(a / p.rate, 3),
-         "fin_original_s": round(b / p.rate, 3), "texto": note} for a, b, note in spots]
-    for path in (root / "studio.json", pending):
-        if path.exists():
-            shutil.copy2(path, path.with_name(path.name + ".antes"))
-    tmp = pending.with_name("pendientes.csv.partial")
-    with tmp.open("w", newline="", encoding="utf-8") as f:
-        w = csv.DictWriter(f, fieldnames=fields, restval="")
-        w.writeheader()
-        w.writerows(rows)
-    tmp.replace(pending)
-    (root / "studio.json").unlink(missing_ok=True)  # the queue changed, so the key changes
-    q = Project(root)
-    # Earlier machine edits stay recorded, under keys that are not indices of this queue.
-    q.astra = {f"previo-{k}" if k.isdecimal() else k: v for k, v in p.astra.items()}
-    q.commit(p.spans, checked, p.breaths)
-    return q
-
-
-def read_all(root, p, report, workers, log):
+def read_all(p, report, workers, log):
+    """Decide the whole recording. Its doubts join the queue; every other open review is
+    settled, because the words around it were decided by hearing all of them."""
     try:
         spots, report["reading"] = readthrough.run(p, workers=workers, log=log)
     except readthrough.Stopped as exc:
         raise Paused(f"lectura del crudo: {exc}") from exc
-    p = share(root, replace_reviews(root, p, spots))
-    exchange(root, log, publish=True)  # the other machines reopen on the new queue
+    open_ = set(triage.add_doubts(p, spots, readthrough.KEY))
+    for i in range(len(p.queue)):
+        if i not in open_ and str(i) not in p.checked:
+            triage.settle(p, i, "Decidido al escuchar la grabación completa.")
     return p
 
 
@@ -291,7 +263,7 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False, r
     triage.publish_all(p)
     try:
         if read:
-            p = read_all(root, p, report, workers + 2, log)
+            p = read_all(p, report, workers + 2, log)
         else:
             p = passes(root, p, report, rounds, workers, use_story, log, decide)
         report["status"] = "listo"

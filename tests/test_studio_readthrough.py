@@ -68,9 +68,9 @@ class ReadthroughTests(unittest.TestCase):
             report = self.close()
         kept, p = self.heard()
         self.assertEqual(kept, SPOKEN[2:])
-        self.assertEqual([(q[2], "ok" in q[3]) for q in p.queue], [("lectura", True)])
+        self.assertEqual([(q[2], "ok" in q[3]) for q in p.queue], [("cascada", False), ("lectura", True)])
+        self.assertEqual([x["index"] for x in report["open"]], [1])  # the local flag is settled
         self.assertEqual(report["status"], "listo")
-        self.assertEqual(len(report["open"]), 1)
 
     def test_the_last_listen_cuts_and_restores(self):
         problems = [{"tipo": "ajeno", "quitar": [[5, 5]], "recuperar": [], "certeza": 99, "oido": "ok"},
@@ -80,7 +80,7 @@ class ReadthroughTests(unittest.TestCase):
             self.close()
         kept, p = self.heard()
         self.assertEqual(kept, [w for w in SPOKEN[2:] if w != "ok"])
-        self.assertEqual([q[3] for q in p.queue], ["falta · corre"])  # only the uncertain fix
+        self.assertEqual([q[3] for q in p.queue[1:]], ["falta · corre"])  # only the uncertain fix
 
     def test_audio_a_person_edited_stays_as_they_left_it(self):
         from narracut.studio import collab
@@ -107,10 +107,12 @@ class ReadthroughTests(unittest.TestCase):
         self.assertEqual(len(self.calls), asked)
         self.assertEqual(self.heard()[0], SPOKEN[2:])
 
-    def test_an_unusable_pass_follows_the_other_and_two_leave_the_audio(self):
+    def test_one_pass_alone_never_cuts(self):
         with self.astra({"quitar": "nada"}, [(0, 1, "comienzo", 99)]):
-            self.close()
-        self.assertEqual(self.heard()[0], SPOKEN[2:])
+            report = self.close()
+        kept, p = self.heard()
+        self.assertEqual(kept, SPOKEN)
+        self.assertIn("Y él...", p.queue[report["open"][0]["index"]][3])
 
     def test_without_any_usable_answer_the_stretch_is_queued_whole(self):
         with self.astra({"quitar": "nada"}, {"quitar": "nada"}):
@@ -128,6 +130,60 @@ class ReadthroughTests(unittest.TestCase):
         ways = readthrough.placements(p, triage.words(p), 4, 5)
         (cut,) = p.astra["lectura"]
         self.assertEqual(tuple(cut), ways[1])
+
+    def test_a_join_that_stays_bad_is_queued(self):
+        self.levels = [3] * 8
+        with self.astra([(4, 5, "ruido", 99)], [(4, 5, "ruido", 99)]):
+            report = self.close()
+        self.assertIn("empalme dudoso", report["open"][0]["texto"])
+
+    def test_a_stretch_of_the_last_listen_without_answer_is_tried_again(self):
+        self.enterContext(patch.object(triage.time, "sleep", lambda *_: None))
+        with self.astra(problems=["roto"]):
+            self.assertEqual(len(self.close()["open"]), 1)
+            asked = len(self.calls)
+            self.assertEqual(len(self.close()["open"]), 1)
+        self.assertGreater(len(self.calls), asked)
+
+    def test_a_confirmed_doubt_does_not_come_back(self):
+        with self.astra([(5, 5, "ruido", 90)]):
+            self.close()
+            p = self.heard()[1]
+            a, b = p.queue[1][:2]
+            p.change(a, b, True, index=1)
+            report = self.close()
+        self.assertEqual(report["open"], [])
+        self.assertEqual(len(self.heard()[1].queue), 2)
+
+    def test_people_and_their_sessions_survive_a_read_through(self):
+        """Doubts never change the project's key: a person with the montage open keeps
+        editing it, and their saved session still opens."""
+        from narracut.studio import collab
+
+        finalize.share(self.root, Project(self.root))
+        person = Project(self.root)
+        person.attach(collab.Log(self.root / collab.FOLDER, "Mark", person.key))
+        session = self.root / "colaboracion/Mark.studio.json"
+        person.file, person.version = session, None
+        person.change(16000 * 9, 16000 * 10, False)
+        with self.astra([(0, 1, "comienzo", 99), (5, 5, "ruido", 90)], [(0, 1, "comienzo", 99)]):
+            self.close()
+        person.change(16000 * 8, 16000 * 9, False)  # made without having seen Astra's work
+        self.assertEqual(Project(self.root).key, person.key)
+        again = Project(self.root, session=session)
+        again.attach(collab.Log(self.root / collab.FOLDER, "Mark", again.key))
+        kept = [SPOKEN[i] for i in np.flatnonzero(readthrough.heard_words(triage.words(again), again.spans))]
+        self.assertEqual(kept, SPOKEN[2:8])
+        self.assertEqual(again.queue[1][2], "lectura")
+
+    def test_a_cut_word_is_never_heard_and_its_neighbours_always_are(self):
+        words = [[k * 700, k * 700 + 650, str(k)] for k in range(200)]  # 40 ms words
+        (self.root / "palabras.json").write_text(json.dumps({"rate": 16000, "words": words}))
+        p = Project(self.root)
+        listed = triage.words(p)
+        keep = np.random.default_rng(1).random(200) > 0.4
+        spans = readthrough.simulated(p, listed, keep, [])
+        self.assertTrue((readthrough.heard_words(listed, spans) == keep).all())
 
     def test_ranges_outside_the_window_are_clipped_or_dropped(self):
         self.assertEqual(readthrough.ranges([[0, 9, "x"]], 3, 5), [(3, 5)])
