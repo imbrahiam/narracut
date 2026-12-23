@@ -111,7 +111,7 @@ def clip(p, left, right):
     return buf.getvalue(), len(raw) / 16000, len(edit) / 16000
 
 
-def request(prompt, audio):
+def request(prompt, audio, effort="low"):
     if not audio:
         raise Unavailable("Falta el audio de revisión.")
     obj = post(
@@ -121,7 +121,8 @@ def request(prompt, audio):
                 "type": "input_audio",
                 "audio_url": "data:audio/mpeg;base64," + base64.b64encode(audio).decode(),
             },
-        ]
+        ],
+        effort,
     )
     usage = obj.get("usage") or {}
     details = usage.get("input_tokens_details") or {}

@@ -129,6 +129,7 @@ const KINDS = {
   respiración: "Respiración",
   sonido: "Ruido",
   trama: "Trama",
+  lectura: "Duda",
   Prioridad: "Prioridad",
   editorial: "Revisión",
 };
@@ -1982,9 +1983,9 @@ function App({ bridge }) {
                 <div className="closeOut">
                   <h3>Cerrar el montaje sin revisión</h3>
                   <p className="explain">
-                    Astra escucha todo lo que sigue abierto y decide como editor del video, con
-                    cortes de cualquier duración, sin que nadie revise después. Lo que una persona
-                    confirmó no se toca. Consume cuota: solo empieza cuando lo pulsas.
+                    Astra lee y escucha la grabación entera, corta tomas fallidas y habla ajena, y
+                    vuelve a oír el montaje terminado. En la cola quedan solo sus dudas. Lo que una
+                    persona editó o confirmó no se toca. Consume cuota: solo empieza cuando lo pulsas.
                   </p>
                   <div className="route" role="group" aria-label="Quién escucha">
                     <button aria-pressed={listener === "astra"} onClick={() => setListener("astra")}>
@@ -1996,7 +1997,7 @@ function App({ bridge }) {
                   </div>
                   <Button
                     variant="secondary"
-                    disabled={!!job || human + pending === 0}
+                    disabled={!!job}
                     onClick={() => {
                       show("");
                       cmd("finalize", listener);
@@ -2004,8 +2005,8 @@ function App({ bridge }) {
                   >
                     <CheckCheck />
                     {job === "finalize"
-                      ? "Astra está cerrando el montaje…"
-                      : `Que ${listener === "gemini" ? "Gemini" : "Astra"} decida ${human + pending} abiertos`}
+                      ? "Astra está editando la grabación…"
+                      : `Que ${listener === "gemini" ? "Gemini" : "Astra"} edite toda la grabación`}
                   </Button>
                 </div>
               </>

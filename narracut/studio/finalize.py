@@ -1,6 +1,11 @@
 """Finish a montage without a person in the loop, ready for a final listen and export.
 
-    python -m narracut.studio.finalize PROJECT [--rounds 3] [--no-story] [--revisar]
+    python -m narracut.studio.finalize PROJECT [--revisar | --cola]
+
+By default Astra hears and reads the whole recording, decides every word, listens to the
+finished montage and leaves in the queue only what it was not sure about (`readthrough`).
+
+--cola keeps the earlier method, which only listens to the spots the local model flagged:
 
 1. Astra listens to every open review and its exact cuts and restores are applied,
    whatever the certainty except "baja". They are machine edits: corrections never
@@ -12,7 +17,7 @@
    sentences, lost names, repeated sentences, jumps. Each flag becomes a review ("trama")
    that Astra hears and fixes like the rest.
 
-With --revisar the older review-first mode is enabled. By default nobody reviews after Astra:
+With --revisar the older review-first mode is enabled. With --cola nobody reviews after Astra:
 it may not answer "revisar", it decides as the
 video's editor what belongs in the recap, and its exact cuts and restores are applied whatever
 the certainty or length. Open verdicts from earlier ordinary listenings are heard again to be
@@ -33,7 +38,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from . import astra, collab, sync, triage
+from . import astra, collab, readthrough, sync, triage
 from .engine import Project
 
 STORY_WORDS = 320  # words per story chunk
@@ -207,6 +212,48 @@ def add_reviews(root, p, problems):
     return q
 
 
+def replace_reviews(root, p, spots):
+    """The queue after the whole recording was decided: what people confirmed, then the
+    doubtful spots. The flags of the local model are settled and leave the queue."""
+    pending = root / "pendientes.csv"
+    with pending.open(encoding="utf-8") as f:
+        rows = list(csv.DictReader(f))
+    first = len(p.queue) - len(rows)  # reviews that do not come from this file go before it
+    kept = [i for i in range(len(rows)) if str(first + i) in p.checked]
+    checked = {str(i): p.checked[str(i)] for i in range(first) if str(i) in p.checked}
+    checked |= {str(first + n): p.checked[str(first + i)] for n, i in enumerate(kept)}
+    fields = list(dict.fromkeys(["unidad", "riesgo", "inicio_original_s", "fin_original_s",
+                                 "posicion_montaje_s", "texto", "decision", *(rows[0] if rows else [])]))
+    rows = [rows[i] for i in kept] + [
+        {"riesgo": readthrough.KEY, "inicio_original_s": round(a / p.rate, 3),
+         "fin_original_s": round(b / p.rate, 3), "texto": note} for a, b, note in spots]
+    for path in (root / "studio.json", pending):
+        if path.exists():
+            shutil.copy2(path, path.with_name(path.name + ".antes"))
+    tmp = pending.with_name("pendientes.csv.partial")
+    with tmp.open("w", newline="", encoding="utf-8") as f:
+        w = csv.DictWriter(f, fieldnames=fields, restval="")
+        w.writeheader()
+        w.writerows(rows)
+    tmp.replace(pending)
+    (root / "studio.json").unlink(missing_ok=True)  # the queue changed, so the key changes
+    q = Project(root)
+    # Earlier machine edits stay recorded, under keys that are not indices of this queue.
+    q.astra = {f"previo-{k}" if k.isdecimal() else k: v for k, v in p.astra.items()}
+    q.commit(p.spans, checked, p.breaths)
+    return q
+
+
+def read_all(root, p, report, workers, log):
+    try:
+        spots, report["reading"] = readthrough.run(p, workers=workers, log=log)
+    except readthrough.Stopped as exc:
+        raise Paused(f"lectura del crudo: {exc}") from exc
+    p = share(root, replace_reviews(root, p, spots))
+    exchange(root, log, publish=True)  # the other machines reopen on the new queue
+    return p
+
+
 def exchange(root, log, publish=False):
     """One exchange with the montage's relay, if it has one: Astra's work reaches the
     other machines without Sona open, and theirs arrives here. `publish` uploads the
@@ -233,7 +280,7 @@ def syncing(root, log, every=15):
     return done
 
 
-def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
+def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False, read=False):
     root = Path(project)
     exchange(root, log)  # what the other machines did, before Astra hears anything
     p = share(root, Project(root))
@@ -243,7 +290,10 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False):
     report = {"started": time.strftime("%Y-%m-%d %H:%M"), "rounds": [], "story": [], "decide": decide}
     triage.publish_all(p)
     try:
-        p = passes(root, p, report, rounds, workers, use_story, log, decide)
+        if read:
+            p = read_all(root, p, report, workers + 2, log)
+        else:
+            p = passes(root, p, report, rounds, workers, use_story, log, decide)
         report["status"] = "listo"
     except Paused as exc:
         report["status"] = "pausado"
@@ -343,8 +393,11 @@ if __name__ == "__main__":
     ap.add_argument("--no-story", action="store_true")
     ap.add_argument("--oyente", metavar="MODELO",
                     help="otro modelo con audio que escucha en lugar de Astra; lo ya escuchado se conserva")
-    ap.add_argument("--revisar", action="store_true",
-                    help="conservar la cola de revisión humana en vez del cierre automático")
+    way = ap.add_mutually_exclusive_group()
+    way.add_argument("--revisar", action="store_true",
+                     help="conservar la cola de revisión humana en vez del cierre automático")
+    way.add_argument("--cola", action="store_true",
+                     help="escuchar solo los avisos del modelo local, no toda la grabación")
     ap.add_argument("--wait", type=int, metavar="MINUTOS",
                     help="si Astra se queda sin cuota, reintentar cada MINUTOS hasta terminar")
     args = ap.parse_args()
@@ -353,7 +406,7 @@ if __name__ == "__main__":
         astra.LISTENER = args.oyente
     while True:
         done = run(args.project, args.rounds, args.workers, not args.no_story, log=say,
-                   decide=not args.revisar)
+                   decide=not args.revisar, read=not (args.revisar or args.cola))
         if done["status"] == "listo":
             break
         if not args.wait:

@@ -974,8 +974,8 @@ class Bridge(QObject):
     LISTENERS = {"astra": None, "gemini": "gemini-4-hydrogen-xhigh"}
 
     def close_with_astra(self, listener):
-        """Astra decides every review still open in this project, cuts included, with
-        no person after it: the same as `finalize --decidir`, started from the app."""
+        """Astra edits the whole recording and leaves in the queue only what it doubts:
+        the same as `narracut.studio.finalize`, started from the app."""
         p, root = self.p, self.sync_root()
         if root is None or p.manual:
             raise ValueError("Abre el montaje desde su carpeta para que Astra lo cierre.")
@@ -995,7 +995,7 @@ class Bridge(QObject):
                     self.finalize_detail = line
                     job.value.emit(-1)
 
-                self.result = finalize.run(root, decide=True, log=log)
+                self.result = finalize.run(root, decide=True, read=True, log=log)
             finally:
                 astra.LISTENER = None
 
@@ -1080,8 +1080,8 @@ class Bridge(QObject):
                 report = self.result
                 self.send(
                     "notice",
-                    f"Astra cerró {report['resolved']} de {report['reviews']} avisos · "
-                    f"{len(report['open'])} quedan abiertos"
+                    f"Astra editó toda la grabación · {len(report['open'])} dudas por escuchar, si quieres"
+                    if report["status"] == "listo" else "Astra dejó el cierre a medias"
                     + (" · sin cuota de audio, vuelve a intentarlo luego" if report["status"] == "pausado" else ""),
                 )
                 self.stage("finalize", "done", 100)
