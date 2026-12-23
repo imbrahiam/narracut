@@ -718,7 +718,7 @@ Para mejorarlo, añade un `--session` por cada grabación terminada y vuelve a e
 | Lector y h2, corte de 0,95 en validación | 0,980 | 741 | 823 |
 | Lector y h2, corte de 0,98 | 0,980 | 1.344 | 265 |
 
-Con el corte de 0,98 y las dudas desde 0,2, una persona oiría cerca del 37 % del montaje y quedarían unas 240 palabras sobrantes. Es la opción sin conexión. No cierra un montaje sin revisión.
+Con el corte de 0,98 y las dudas desde 0,2, una persona oiría cerca del 37 % del montaje y quedarían unas 240 palabras sobrantes. Es la opción sin conexión. No cierra un montaje sin revisión. `reader-01`, entrenado después con las dos sesiones completas, ya no tiene una parte reservada para medirlo; en Windows cerró un tramo de 40 min en menos de un minuto y dejó en la cola el 31 % del montaje.
 
 ### Lo que no funcionó
 
