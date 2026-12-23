@@ -531,6 +531,8 @@ Se volvió a escuchar el montaje anterior a la edición de esos 56 avisos. En 28
 
 ### Audio nuevo de varias horas
 
+El cierre recomendado está ahora en [Leer y escuchar la grabación completa](#09--leer-y-escuchar-la-grabación-completa). Esta sección describe el método anterior, disponible con `finalize --cola`.
+
 La cadena exige WAV de 48 kHz y 16 bits. Un original de 24 o 32 bits, u otra frecuencia, se convierte antes con dither, y esa copia es el crudo del montaje y de la exportación. Con los modelos h2 y las respiraciones de Ejecutor:
 
 ```sh
@@ -540,14 +542,14 @@ PY=work/asr-lab/env/bin/python; D=work/learning/labels-05; OUT=work/learning/obr
   --model "$D/model-01h2" --verifier "$D/model-02h2" --boundary-model "$D/model-03h2" \
   --blend-threshold 0.65 --render cascade
 .venv/bin/python -m narracut.studio.prepare "$OUT" --breaths work/learning/labels-06/respiraciones.json
-.venv/bin/python -m narracut.studio.finalize "$OUT" --wait 30
+.venv/bin/python -m narracut.studio.finalize "$OUT" --cola --wait 30
 ```
 
-`finalize` cierra el montaje sin una persona: Astra escucha cada aviso y se aplican sus cortes y recuperaciones exactos, salvo los de certeza baja. Después vuelve a escuchar lo que cambió, hasta tres veces. Un revisor de texto lee lo que queda en el montaje, sabiendo que es la voz de un resumen de anime para YouTube, y marca frases incompletas, repetidas, falsos comienzos y mensajes al editor. Cada marca se escucha con su nota y se corrige igual. Nunca toca audio que una persona confirmó. El informe queda en `cierre.json`, con los avisos que siguen abiertos, que suelen ser detalles de una sílaba o una consonante para la escucha humana final.
+`finalize --cola` cierra el montaje sin una persona: Astra escucha cada aviso y se aplican sus cortes y recuperaciones exactos, salvo los de certeza baja. Después vuelve a escuchar lo que cambió, hasta tres veces. Un revisor de texto lee lo que queda en el montaje, sabiendo que es la voz de un resumen de anime para YouTube, y marca frases incompletas, repetidas, falsos comienzos y mensajes al editor. Cada marca se escucha con su nota y se corrige igual. Nunca toca audio que una persona confirmó. El informe queda en `cierre.json`, con los avisos que siguen abiertos, que suelen ser detalles de una sílaba o una consonante para la escucha humana final.
 
 `finalize` edita como el colaborador «Astra» en `colaboracion/`, así que se puede abrir el montaje en Sona y seguir editando mientras trabaja: los cambios de cada uno se combinan y lo que una persona confirma no se toca. Si Astra se queda sin cuota, guarda lo escuchado, marca `cierre.json` como `pausado` y sale con código 75; con `--wait 30` reintenta cada 30 minutos y sigue donde quedó. Las respuestas del revisor de trama quedan en `trama/` para no repetirlas.
 
-Con `--decidir` nadie revisa después de Astra. No puede responder «revisar»: decide como editor del video qué pertenece a un resumen de anime para YouTube (la narración de la trama y lo que se dice al público) y qué no (tomas fallidas o repetidas, frases abandonadas, conversaciones con otras personas, instrucciones al editor, ruidos, silencios muertos, divagaciones). Sus cortes y recuperaciones exactos se aplican con cualquier certeza y duración, incluido un aviso entero, y un «mantener» queda resuelto aunque dude. Los avisos que una escucha anterior dejó abiertos se vuelven a escuchar para decidirlos; los ya resueltos se quedan. Un corte decidido también quita los restos que quedan junto a un corte anterior, aunque la mayor parte del tramo ya no se oiga, y una decisión ya hecha sobre el audio actual cuenta como resuelta. Si Astra se contradice sobre el mismo audio, cortar y después recuperar, el audio se queda.
+Con `--cola` nadie revisa después de Astra. No puede responder «revisar»: decide como editor del video qué pertenece a un resumen de anime para YouTube (la narración de la trama y lo que se dice al público) y qué no (tomas fallidas o repetidas, frases abandonadas, conversaciones con otras personas, instrucciones al editor, ruidos, silencios muertos, divagaciones). Sus cortes y recuperaciones exactos se aplican con cualquier certeza y duración, incluido un aviso entero, y un «mantener» queda resuelto aunque dude. Los avisos que una escucha anterior dejó abiertos se vuelven a escuchar para decidirlos; los ya resueltos se quedan. Un corte decidido también quita los restos que quedan junto a un corte anterior, aunque la mayor parte del tramo ya no se oiga, y una decisión ya hecha sobre el audio actual cuenta como resuelta. Si Astra se contradice sobre el mismo audio, cortar y después recuperar, el audio se queda.
 
 La revisión de trama añade avisos a la cola y eso cambia la clave del proyecto: los registros con la clave anterior dejan de leerse y Astra abre uno nuevo con el estado completo. No edites en Sona mientras dura esa última etapa y vuelve a abrir el proyecto cuando `finalize` termine.
 
@@ -650,3 +652,90 @@ En Para no morir 2 se entrenó con 40.543 unidades del primer 70 % de las interv
 | Prioridad 08 | 32 | 122 | 158,78 s |
 
 Con 200 escuchas ambos órdenes encuentran 55 intervenciones corregidas. El nuevo reúne 225 unidades cortadas frente a 174. Se necesita otra grabación revisada para comprobar si la mejora se mantiene. Las puntuaciones no autorizan cortes automáticos.
+
+## 09 · Leer y escuchar la grabación completa
+
+Hasta aquí Astra solo escuchaba los avisos del modelo local. En Para no morir 2 eso dejaba 822 cortes con palabras para las personas, unos 16 minutos de audio repartidos en 4,4 h de montaje, y la única forma de encontrarlos era oírlo entero: unas 8 h de trabajo entre dos editores. `narracut.studio.readthrough` cambia el planteamiento, y `finalize` lo usa por defecto:
+
+1. **Dos lecturas de todo el crudo.** Astra recibe el audio y las palabras numeradas en ventanas de 400 palabras y dice cuáles sobran. La segunda lectura usa otras ventanas y otras instrucciones. Solo se corta lo que quitan las dos.
+2. **Escucha final del montaje**, de principio a fin, con arreglos exactos.
+3. **Empalmes de oído.** Cada empalme nuevo se escucha y, si suena mal, se prueba otro punto de corte.
+4. **La cola queda solo con las dudas:** desacuerdos entre lecturas, arreglos con certeza menor de 95 y empalmes graves.
+
+Lo que una persona editó o confirmó no se toca. Las respuestas se guardan en `lectura/`, así que una pausa por cuota continúa donde quedó. Las dudas viajan en el archivo `.escuchas` de Astra y no cambian la clave del proyecto: se puede seguir editando en Sona mientras tanto.
+
+```sh
+"$PY" -m narracut.learning /ruta/obra.wav "$OUT" --session obra-sesion-01 \
+  --model "$D/model-01h2" --verifier "$D/model-02h2" --boundary-model "$D/model-03h2" \
+  --blend-threshold 0.65 --render cascade-local
+.venv/bin/python -m narracut.studio.prepare "$OUT" --breaths work/learning/labels-06/respiraciones.json
+.venv/bin/python -m narracut.studio.finalize "$OUT" --wait 30
+```
+
+`--cola` conserva el método anterior, `--revisar` deja la cola a una persona y `--local` trabaja sin nube. El coste ronda los 2,2 millones de tokens de entrada por cada 3,4 h de crudo, más los empalmes. Una sesión de 7 h puede agotar la cuota de audio de una cuenta.
+
+### Prueba con otro editor
+
+El método se ajustó con la parte de Brahiam (0:00–3:27 del crudo) y se congeló antes de ejecutarlo en la de Mark (3:27–6:53). El criterio se escribió antes. Un juez independiente, gemini-3-flash, oyó a ciegas y en orden aleatorio los 204 puntos donde el texto difiere del montaje humano. Distinguió 27 de 30 errores conocidos y no prefirió el equivocado en ninguno.
+
+| Parte de Mark, 2,15 h de montaje | Palabras sobrantes | Palabras que faltan |
+| --- | ---: | ---: |
+| h2 y respiraciones | 2.242 | 23 |
+| Con Astra en los avisos (método anterior) | 1.574 | 41 |
+| Lectura completa | 368 | 449 |
+
+- **Criterio 1, no ser peor que las personas: se cumple.** Hay 10,7 errores graves por hora frente a 14,4 del montaje humano. El límite superior de la diferencia es +2,3 y el máximo admitido era +3.
+- **Criterio 2, reducir los sobrantes un 80 % frente al método anterior: no se cumple.** Se quedó en el 76,6 %.
+- **Juez secundario.** Astra, que no es independiente, prefirió el sistema 85 a 62, pero su límite del criterio 1 fue +3,26. Señaló empalmes bruscos.
+- **Palabras que faltan.** De las 449, 203 se vuelven a decir cerca. Las otras 246 no están en otra parte del montaje; entre ellas hay comentarios al público.
+- **Cola.** 44 avisos y 6,1 min con contexto, el 4,8 % del montaje. Contiene cerca de la mitad de los errores graves del sistema, no todos.
+
+La escucha de empalmes se añadió después de esa prueba. Repetida sobre la misma parte, los dos jueces cumplen el criterio 1 (diferencias de −5,6 y −9,8 errores por hora) y prefieren el sistema 61 a 45 y 98 a 57. Los empalmes nuevos tienen fallos notables con la misma frecuencia que los humanos: 13 % y 13 % según Astra, 11 % y 13 % según Gemini. Es una comprobación posterior, no otra prueba a ciegas.
+
+En Windows, 40 min de crudo de esa parte pasaron por la cadena completa sin nadie: 9,5 min de proceso local y unos 7 de Astra. Quedaron 25 palabras sobrantes de 504 y 7 dudas. La escucha final y los empalmes los hizo gemini-3-flash con `--oyente`, porque la cuota de Astra se agotó.
+
+**Segunda prueba registrada: no superada.** Se hizo con Jungle Juice, cuya edición humana nunca pasó por h2. El crudo está en el SSD, así que se ejecutó la variante solo con texto, sin audio, escucha final ni empalmes. Falló los cuatro criterios fijados antes de empezar:
+
+| Jungle Juice, solo texto | Resultado | Criterio (límite superior del 95 %) |
+| --- | ---: | ---: |
+| Palabras sobrantes | 1.757 (hasta 1.909) | < 572 |
+| Palabras perdidas que no se repiten cerca | 3,98 % (hasta 5,65 %) | ≤ 1,25 % |
+| Cola | 31,5 % | ≤ 6 % |
+| Errores graves por hora frente al humano | +72,6 (hasta +91,7) | < +3 |
+
+Esa noche el servicio respondía mucho peor. Las mismas peticiones sobre 2.000 palabras de Ejecutor, contestadas horas antes con un 97,6 % de detección y un 98,3 % de precisión, dieron 84,0 % y 79,8 % al repetirlas, con unas diez veces más tokens de salida. `gpt-6.2-astra` y `gpt-6.2-sol` tampoco pasaron de 86 % y 88 %. Por eso el resultado no separa el método de la obra, pero sí prueba que el cierre depende de cómo responda Astra ese día. Hay que repetir la prueba, registrada de nuevo, cuando el control de Ejecutor vuelva a sus cifras.
+
+De ahí sale una protección. En las ejecuciones buenas las dos lecturas discrepan en el 1,7 % y el 7 % de lo que quitan. En la mala, en el 33 %. Por encima del 15 %, `finalize` no toca el montaje, descarta las respuestas y termina como `inestable`. El umbral sale de esas tres ejecuciones.
+
+**Qué demuestra y qué no.** En una grabación y un narrador, con el servicio respondiendo bien, el montaje automático iguala al humano según jueces automáticos, y sus dudas ocupan en torno al 5 %. No está demostrado en otra obra ni con una escucha humana a ciegas, y el montaje de Mark partió del plan de h2. Hasta entonces conviene oír el montaje entero.
+
+Las personas también dejan repeticiones. La escucha final encontró en la parte de Brahiam 27 errores, 17 de ellos presentes en el montaje entregado. El de 9:40, «¿Cómo viene su adaptación… ¿Cómo se está adaptando al grupo?», fue uno.
+
+### Lector local
+
+`narracut.learning.reader` ajusta tres mmBERT-base que leen 600 o 1.200 palabras a la vez, con las pausas, los estados de audio y las 31 medidas. Entrena en la RTX 3070 con unos 5,7 GB y predice 7 h de crudo en unos 16 s.
+
+```powershell
+$L = 'work/learning'; $D = "$L/labels-07"
+uv run --no-sync python -m narracut.learning.reader fit $L/reader-01 `
+  --session $L/ejecutor work/independent/ejecutor/short/utterances.json $L/labels-05/ejecutor-human-v2.npy `
+  --session $L/para-no-morir-2/features $L/para-no-morir-2/palabras.json $D/para-no-morir-2-final.npy
+uv run --no-sync python -m narracut.studio.finalize $L/mi-obra --local $L/reader-01
+```
+
+Para mejorarlo, añade un `--session` por cada grabación terminada y vuelve a entrenar. `fit` valida por bloques y guarda los umbrales de corte y de duda en `reader.json`.
+
+| Parte de Mark, sin haberla visto | AUC | Sobrantes | Faltan |
+| --- | ---: | ---: | ---: |
+| h2 | 0,851 | 2.242 | 23 |
+| Lector y h2, corte de 0,95 en validación | 0,980 | 741 | 823 |
+| Lector y h2, corte de 0,98 | 0,980 | 1.344 | 265 |
+
+Con el corte de 0,98 y las dudas desde 0,2, una persona oiría cerca del 37 % del montaje y quedarían unas 240 palabras sobrantes. Es la opción sin conexión. No cierra un montaje sin revisión. `reader-01`, entrenado después con las dos sesiones completas, ya no tiene una parte reservada para medirlo; en Windows cerró un tramo de 40 min en menos de un minuto y dejó en la cola el 31 % del montaje.
+
+### Lo que no funcionó
+
+- **Un segundo revisor solo de texto:** no mejoró la primera lectura.
+- **Entrenar el lector con las etiquetas de Astra:** 20.000 palabras más de Ejecutor bajaron la detección de 0,795 a 0,776 con precisión de 0,98.
+- **Repeticiones sintéticas y Qwen3-4B con QLoRA:** por debajo de mmBERT o sin ganancia apreciable.
+- **Una regla fija para el punto de corte:** ninguna superó a las demás. Escuchar y elegir bajó los empalmes graves de 43 a 20 de 160 al volver a puntuarlos.

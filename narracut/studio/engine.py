@@ -207,6 +207,29 @@ def alerts(root, spans, rate, total):
     return result
 
 
+HEARD = ".escuchas"  # colaboracion/<author>.<device>.escuchas: what Astra heard and doubted
+
+
+def doubts(root, key):
+    """Reviews Astra added after hearing the whole recording, oldest first. They come after
+    the project's own queue and are not part of its key, so adding one keeps everybody's
+    history, sessions and review numbers valid."""
+    found = {}
+    folder = root / "colaboracion"
+    for path in sorted(folder.glob(f"*{HEARD}")) if folder.is_dir() else ():
+        for n, line in enumerate(path.read_text(encoding="utf-8").splitlines()):
+            if '"doubt"' not in line:
+                continue
+            try:
+                row = json.loads(line)
+                a, b, reason, text = row["doubt"]
+                if row["key"] == key:
+                    found.setdefault((int(a), int(b), str(reason)), (float(row["at"]), path.name, n, str(text)))
+            except (ValueError, KeyError, TypeError):
+                continue  # a line still being synced, or another project's
+    return [(*k, v[3]) for k, v in sorted(found.items(), key=lambda x: x[1][:3])]
+
+
 def source_revision(path):
     stat = path.stat()
     return stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns
@@ -323,6 +346,8 @@ class Project:
             legacy = identity(stat.st_mtime_ns)
             if self.file.exists() and read(self.file).get("key") == legacy:
                 self.key = legacy
+        if path.is_dir():
+            self.queue = [*self.queue, *doubts(root, self.key)]
         self.spans = self.base
         self.checked = {}
         self.breaths = []

@@ -12,7 +12,7 @@ from pathlib import Path
 from tempfile import NamedTemporaryFile
 
 from . import astra, collab, memory
-from .engine import Project, kept_between
+from .engine import HEARD, Project, kept_between
 
 VERSION = "paired-v5"  # v5: YouTube recap criteria; exact restores as well as cuts
 ROOT = astra.HOME / "triage"
@@ -238,9 +238,6 @@ def verdict(data):
     }
 
 
-HEARD = ".escuchas"  # colaboracion/<author>.<device>.escuchas: every verdict this machine got
-
-
 def heard_path(log):
     """Per device, like the listening line: the same person on two machines must not
     write one file from both, or the copies would diverge."""
@@ -333,6 +330,34 @@ def resolve(p, i):
     path = file(p, i)
     data = json.loads(path.read_text(encoding="utf8"))
     data["resuelto"] = True
+    with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
+        json.dump(data, tmp)
+    Path(tmp.name).replace(path)
+    share(p, path, data)
+
+
+def add_doubts(p, spots, reason):
+    """Queue (a, b, text) spots for a person, in every machine of the montage. Returns
+    their review numbers; a spot already queued, open or confirmed, keeps its own."""
+    known = {tuple(q[:3]): i for i, q in enumerate(p.queue)}
+    fresh = [(int(a), int(b), reason, text) for a, b, text in spots if (int(a), int(b), reason) not in known]
+    if fresh:
+        now = time.time()
+        with heard_path(p.collab).open("a", encoding="utf8") as f:
+            for n, spot in enumerate(fresh):
+                f.write(json.dumps({"key": p.key, "at": now + n / 1e4, "doubt": spot}, ensure_ascii=False) + "\n")
+        for spot in fresh:
+            known[spot[:3]] = len(p.queue)
+            p.queue.append(spot)
+    return [known[int(a), int(b), reason] for a, b, _ in spots]
+
+
+def settle(p, i, why):
+    """Close review `i` for exactly the audio it has now: any later edit there reopens it."""
+    path = file(p, i)
+    data = {"accion": "mantener", "certeza": "alta", "duda": False, "oido": "grabación completa",
+            "motivo": why, "decidido": True, "resuelto": True, "index": i}
+    path.parent.mkdir(parents=True, exist_ok=True)
     with NamedTemporaryFile("w", dir=path.parent, delete=False, encoding="utf-8") as tmp:
         json.dump(data, tmp)
     Path(tmp.name).replace(path)

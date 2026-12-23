@@ -1,5 +1,10 @@
+import io
+import json
+import os
 import tempfile
 import unittest
+import urllib.error
+import urllib.request
 from pathlib import Path
 from unittest.mock import patch
 
@@ -41,6 +46,23 @@ class StudioAstra(unittest.TestCase):
             self.assertFalse(self.p.checked)
             astra.review(*args[:-1], ["review: conservar"])
             self.assertEqual(api.call_count, 3)
+
+    def test_an_account_without_audio_is_skipped_and_a_real_refusal_is_not(self):
+        def refusal(body):
+            return urllib.error.HTTPError("http://x", 400, "Bad Request", {}, io.BytesIO(body))
+
+        deaf = b'{"error":{"message":"Audio input is not supported by this model."}}'
+        reply = io.BytesIO(json.dumps({"status": "completed", "model": astra.MODEL, "output": []}).encode())
+        with patch.dict(os.environ, {"OPENAI_API_KEY": "x"}), patch.object(astra.time, "sleep"), \
+                patch.object(urllib.request.OpenerDirector, "open") as opened:
+            opened.side_effect = [refusal(deaf), refusal(deaf), reply]
+            self.assertEqual(astra.post([])["output"], [])
+            opened.side_effect = [refusal(b"bad"), reply]
+            with self.assertRaises(astra.Unavailable):
+                astra.post([])
+            opened.side_effect = lambda *_, **__: (_ for _ in ()).throw(refusal(deaf))
+            with self.assertRaises(astra.Unavailable):
+                astra.post([])
 
     def test_missing_audio(self):
         with (
