@@ -204,6 +204,21 @@ class ReadthroughTests(unittest.TestCase):
         self.assertEqual((found["cut"], found["doubt"]), (0.98, 0.4))
         self.assertEqual(reader.blocks(np.array([-1, 0, 1, 0, 1, -1]), 2), [(1, 3), (3, 5)])
 
+    def test_passes_that_contradict_each_other_change_nothing(self):
+        words = [[k * 1000, k * 1000 + 800, f"w{k}"] for k in range(150)]
+        (self.root / "palabras.json").write_text(json.dumps({"rate": 16000, "words": words}))
+        with self.astra([(0, 59, "comienzo", 99)], [(20, 79, "comienzo", 99)]):
+            report = self.close()
+            self.assertEqual(report["status"], "inestable")
+            p = finalize.share(self.root, Project(self.root))
+            self.assertEqual(p.spans, p.base)
+            self.assertEqual([q[2] for q in p.queue], ["cascada"])
+            asked = len(self.calls)
+            self.close()
+        self.assertEqual(len(self.calls), 2 * asked)  # the bad answers were not kept
+        with self.astra([(0, 59, "comienzo", 99)], [(0, 59, "comienzo", 99)]):
+            self.assertEqual(self.close()["status"], "listo")
+
     def test_ranges_outside_the_window_are_clipped_or_dropped(self):
         self.assertEqual(readthrough.ranges([[0, 9, "x"]], 3, 5), [(3, 5)])
         self.assertEqual(readthrough.ranges([[0, 9]], 3, 5, clip=False), [])

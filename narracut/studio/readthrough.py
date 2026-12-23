@@ -11,7 +11,8 @@ window by window, as audio plus numbered words, and says what must go:
 4. The places where the passes disagreed, where the last listen was not sure, or whose
    join still sounds wrong become the review queue. Everything else needs no person.
 
-Audio a person edited or confirmed is never touched. Answers are cached in `lectura/`, so
+If the two passes disagree on much of what they cut, the service is not answering well
+and the montage is left as it was. Audio a person edited or confirmed is never touched. Answers are cached in `lectura/`, so
 a run that stops for lack of quota resumes where it was. docs/LEARNING.md, section 09, has
 the measurements behind each choice.
 """
@@ -39,6 +40,8 @@ JOIN = 2.5  # seconds heard at each side of a join
 SURE = 95  # certainty from which the last listen's fixes are not queued for a person
 ROUGH = 3  # a join graded this bad is queued; one in eight of the joins people made gets a 2
 REVIEW_JOIN = 2.0  # seconds; doubts closer than this are one review
+UNSTABLE = 0.15  # share of what either pass cuts that the other keeps; 0.02 and 0.07 in good
+# runs, 0.33 on a night the service answered the same prompts much worse
 KEY = "lectura"  # the key of these machine edits in Project.astra
 EFFORT = "medium"
 
@@ -97,6 +100,10 @@ class Stopped(Exception):
     """Astra stopped answering. What it already answered is cached."""
 
 
+class Unstable(Exception):
+    """The two passes disagree so much that neither can be trusted."""
+
+
 def runs(mask):
     """Inclusive (first, last) index ranges where `mask` is true."""
     at = np.flatnonzero(mask)
@@ -140,13 +147,14 @@ class Reader:
         self.request = request or astra.request
         self.folder = Path(p.origin) / "lectura"
         self.folder.mkdir(exist_ok=True)
-        self.unread = []
+        self.unread, self.used = [], set()
         self.stop = threading.Event()
 
     def ask(self, prompt, audio, check, effort=EFFORT):
         """A checked answer, or None when Astra keeps answering something unusable."""
         key = hashlib.sha256(astra.MODEL.encode() + prompt.encode() + audio).hexdigest()[:32]
         file = self.folder / f"{key}.json"
+        self.used.add(file)
         if file.exists():
             return check(json.loads(file.read_text(encoding="utf-8")))
         for attempt in range(4):
@@ -483,6 +491,12 @@ def run(p, request=None, workers=5, log=print):
         log(f"lectura {n} de {len(PASSES)}: {int(answers[-1][0].sum())} palabras fuera")
     now = heard_words(words, p.spans)
     (one, known_one), (two, known_two) = answers
+    heard = known_one & known_two
+    either, split = int(((one | two) & heard).sum()), int(((one != two) & heard).sum())
+    if either >= 50 and split > UNSTABLE * either:
+        for file in reader.used:  # asking again must not find these answers
+            file.unlink(missing_ok=True)
+        raise Unstable(f"las dos lecturas no coinciden en el {100 * split / either:.0f} % de lo que quitan")
     # A pass that got no answer somewhere votes for what the montage has now, so one pass
     # alone never cuts, and what it would have cut is queued as a disagreement.
     first, second = np.where(known_one, one, ~now), np.where(known_two, two, ~now)

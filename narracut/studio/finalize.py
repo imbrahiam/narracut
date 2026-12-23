@@ -69,6 +69,10 @@ class Paused(Exception):
     """Astra stopped answering (quota or outage). Heard items stay cached."""
 
 
+class Unreliable(Exception):
+    """Astra answers, but not well enough to edit with it. Nothing was changed."""
+
+
 def share(root, p):
     """Edit as the collaborator "Astra", so people can keep editing in Sona meanwhile."""
     folder = root / collab.FOLDER
@@ -223,6 +227,8 @@ def read_all(p, report, workers, log, local=None):
             spots, report["reading"] = readthrough.run(p, workers=workers, log=log)
     except readthrough.Stopped as exc:
         raise Paused(f"lectura del crudo: {exc}") from exc
+    except readthrough.Unstable as exc:
+        raise Unreliable(str(exc)) from exc
     open_ = set(triage.add_doubts(p, spots, readthrough.KEY))
     for i in range(len(p.queue)):
         if i not in open_ and str(i) not in p.checked:
@@ -276,6 +282,10 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False, r
         report["status"] = "pausado"
         report["paused"] = str(exc)
         log(f"pausado: {exc}. Lo escuchado queda guardado; vuelve a ejecutar para seguir.")
+    except Unreliable as exc:
+        report["status"] = "inestable"
+        report["paused"] = str(exc)
+        log(f"inestable: {exc}. El montaje no cambió; prueba otro día o con otro oyente.")
     try:
         return close(root, p, report, log, decide)
     finally:
@@ -388,7 +398,7 @@ if __name__ == "__main__":
                    decide=not args.revisar, read=not (args.revisar or args.cola), local=args.local)
         if done["status"] == "listo":
             break
-        if not args.wait:
+        if not args.wait or done["status"] == "inestable":  # retrying costs a whole read
             raise SystemExit(PAUSED)
         say(f"reintento en {args.wait} min")
         time.sleep(args.wait * 60)

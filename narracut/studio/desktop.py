@@ -1081,7 +1081,9 @@ class Bridge(QObject):
                 self.send(
                     "notice",
                     f"Astra editó toda la grabación · {len(report['open'])} dudas por escuchar, si quieres"
-                    if report["status"] == "listo" else "Astra dejó el cierre a medias"
+                    if report["status"] == "listo"
+                    else "Astra no está respondiendo bien hoy: el montaje no cambió"
+                    if report["status"] == "inestable" else "Astra dejó el cierre a medias"
                     + (" · sin cuota de audio, vuelve a intentarlo luego" if report["status"] == "pausado" else ""),
                 )
                 self.stage("finalize", "done", 100)

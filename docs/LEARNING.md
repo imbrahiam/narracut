@@ -694,7 +694,20 @@ La escucha de empalmes se añadió después de esa prueba. Repetida sobre la mis
 
 En Windows, 40 min de crudo de esa parte pasaron por la cadena completa sin nadie: 9,5 min de proceso local y unos 7 de Astra. Quedaron 25 palabras sobrantes de 504 y 7 dudas. La escucha final y los empalmes los hizo gemini-3-flash con `--oyente`, porque la cuota de Astra se agotó.
 
-**Qué demuestra y qué no.** En una grabación y un narrador, el montaje automático iguala al humano según jueces automáticos, y basta oír en torno al 5 % para resolver sus dudas. No hay todavía una escucha humana a ciegas, y el montaje de Mark partió del plan de h2. En Ejecutor, cuyas etiquetas no dependen de h2, la lectura solo con texto detecta el 92 % con un 93 % de precisión. La próxima sesión es la prueba que falta: cerrar, oír el montaje entero una vez y contar lo que se corrige.
+**Segunda prueba registrada: no superada.** Se hizo con Jungle Juice, cuya edición humana nunca pasó por h2. El crudo está en el SSD, así que se ejecutó la variante solo con texto, sin audio, escucha final ni empalmes. Falló los cuatro criterios fijados antes de empezar:
+
+| Jungle Juice, solo texto | Resultado | Criterio (límite superior del 95 %) |
+| --- | ---: | ---: |
+| Palabras sobrantes | 1.757 (hasta 1.909) | < 572 |
+| Palabras perdidas que no se repiten cerca | 3,98 % (hasta 5,65 %) | ≤ 1,25 % |
+| Cola | 31,5 % | ≤ 6 % |
+| Errores graves por hora frente al humano | +72,6 (hasta +91,7) | < +3 |
+
+Esa noche el servicio respondía mucho peor. Las mismas peticiones sobre 2.000 palabras de Ejecutor, contestadas horas antes con un 97,6 % de detección y un 98,3 % de precisión, dieron 84,0 % y 79,8 % al repetirlas, con unas diez veces más tokens de salida. `gpt-6.2-astra` y `gpt-6.2-sol` tampoco pasaron de 86 % y 88 %. Por eso el resultado no separa el método de la obra, pero sí prueba que el cierre depende de cómo responda Astra ese día. Hay que repetir la prueba, registrada de nuevo, cuando el control de Ejecutor vuelva a sus cifras.
+
+De ahí sale una protección. En las ejecuciones buenas las dos lecturas discrepan en el 1,7 % y el 7 % de lo que quitan. En la mala, en el 33 %. Por encima del 15 %, `finalize` no toca el montaje, descarta las respuestas y termina como `inestable`. El umbral sale de esas tres ejecuciones.
+
+**Qué demuestra y qué no.** En una grabación y un narrador, con el servicio respondiendo bien, el montaje automático iguala al humano según jueces automáticos, y sus dudas ocupan en torno al 5 %. No está demostrado en otra obra ni con una escucha humana a ciegas, y el montaje de Mark partió del plan de h2. Hasta entonces conviene oír el montaje entero.
 
 Las personas también dejan repeticiones. La escucha final encontró en la parte de Brahiam 27 errores, 17 de ellos presentes en el montaje entregado. El de 9:40, «¿Cómo viene su adaptación… ¿Cómo se está adaptando al grupo?», fue uno.
 
