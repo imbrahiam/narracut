@@ -69,7 +69,7 @@ La app instalada busca una versión nueva al abrir, en el servidor de colaboraci
 
 ### Cerrar el montaje sin revisión
 
-En el diálogo de Astra, **Cerrar el montaje sin revisión** hace lo mismo que `finalize --decidir`, sin comandos. Astra escucha todo lo que sigue abierto y decide como editor del video, con cortes de cualquier duración y sin que nadie revise después. Valida lo que cambió y lee la trama. Lo que una persona confirmó no se toca. Puedes elegir que escuche Gemini en lugar de Astra cuando Astra no tenga cuota de audio. Lo que Astra ya escuchó se conserva. Si el proyecto no era compartido, Sona activa antes la colaboración con tu nombre, para que los cortes de Astra lleguen mientras sigues editando. Al terminar, Sona avisa cuántos avisos quedaron abiertos y vuelve a abrir el proyecto.
+En el diálogo de Astra, **Cerrar el montaje sin revisión** hace lo mismo que `finalize`, sin comandos. Astra lee y escucha la grabación entera, corta tomas fallidas y habla ajena, vuelve a oír el montaje terminado y comprueba cada empalme nuevo. En la cola quedan solo sus dudas, con el nombre «Duda», para quien quiera oírlas. Lo que una persona editó o confirmó no se toca, y se puede seguir editando mientras trabaja. Consume bastante cuota de audio: si se agota, guarda lo escuchado y continúa al pulsar otra vez. Puedes elegir que escuche Gemini en lugar de Astra. Si el proyecto no era compartido, Sona activa antes la colaboración con tu nombre, para que los cortes lleguen en vivo. Los resultados medidos están en [LEARNING.md](LEARNING.md#09--leer-y-escuchar-la-grabación-completa).
 
 ### Sincronizar por internet
 
