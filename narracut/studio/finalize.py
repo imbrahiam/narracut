@@ -5,7 +5,8 @@
 By default Astra hears and reads the whole recording, decides every word, listens to the
 finished montage and leaves in the queue only what it was not sure about (`readthrough`).
 
---cola keeps the earlier method, which only listens to the spots the local model flagged:
+--local LECTOR does it without the cloud, with a reader trained on this machine; it leaves a
+longer queue. --cola keeps the earlier method, which only listens to the spots the local model flagged:
 
 1. Astra listens to every open review and its exact cuts and restores are applied,
    whatever the certainty except "baja". They are machine edits: corrections never
@@ -212,11 +213,14 @@ def add_reviews(root, p, problems):
     return q
 
 
-def read_all(p, report, workers, log):
+def read_all(p, report, workers, log, local=None):
     """Decide the whole recording. Its doubts join the queue; every other open review is
     settled, because the words around it were decided by hearing all of them."""
     try:
-        spots, report["reading"] = readthrough.run(p, workers=workers, log=log)
+        if local:
+            spots, report["reading"] = readthrough.run_local(p, local, Path(p.origin) / "features", log)
+        else:
+            spots, report["reading"] = readthrough.run(p, workers=workers, log=log)
     except readthrough.Stopped as exc:
         raise Paused(f"lectura del crudo: {exc}") from exc
     open_ = set(triage.add_doubts(p, spots, readthrough.KEY))
@@ -252,7 +256,8 @@ def syncing(root, log, every=15):
     return done
 
 
-def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False, read=False):
+def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False, read=False,
+        local=None):
     root = Path(project)
     exchange(root, log)  # what the other machines did, before Astra hears anything
     p = share(root, Project(root))
@@ -263,7 +268,7 @@ def run(project, rounds=3, workers=3, use_story=True, log=print, decide=False, r
     triage.publish_all(p)
     try:
         if read:
-            p = read_all(p, report, workers + 2, log)
+            p = read_all(p, report, workers + 2, log, local)
         else:
             p = passes(root, p, report, rounds, workers, use_story, log, decide)
         report["status"] = "listo"
@@ -370,6 +375,8 @@ if __name__ == "__main__":
                      help="conservar la cola de revisión humana en vez del cierre automático")
     way.add_argument("--cola", action="store_true",
                      help="escuchar solo los avisos del modelo local, no toda la grabación")
+    way.add_argument("--local", type=Path, metavar="LECTOR",
+                     help="sin nube: cortar con un lector entrenado (narracut.learning.reader) y encolar sus dudas")
     ap.add_argument("--wait", type=int, metavar="MINUTOS",
                     help="si Astra se queda sin cuota, reintentar cada MINUTOS hasta terminar")
     args = ap.parse_args()
@@ -378,7 +385,7 @@ if __name__ == "__main__":
         astra.LISTENER = args.oyente
     while True:
         done = run(args.project, args.rounds, args.workers, not args.no_story, log=say,
-                   decide=not args.revisar, read=not (args.revisar or args.cola))
+                   decide=not args.revisar, read=not (args.revisar or args.cola), local=args.local)
         if done["status"] == "listo":
             break
         if not args.wait:

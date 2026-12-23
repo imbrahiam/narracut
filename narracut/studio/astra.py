@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -20,6 +21,7 @@ MODEL = "gpt-6.3-astra"
 # The model that actually hears, when another one stands in for Astra (finalize --oyente).
 # Verdicts stay keyed by MODEL, so what Astra already heard is never heard again.
 LISTENER = None
+ACCOUNTS = 10  # tries before concluding that no account behind the proxy takes audio
 CONFIG = Path.home() / ".config/cliproxy"
 HOME = Path.home() / ".narracut" / "studio"
 
@@ -144,7 +146,22 @@ def output(obj):
     )
 
 
+class Deaf(ValueError):
+    """This account of a shared proxy cannot take audio. Another one may."""
+
+
 def post(content, effort="low"):
+    """A proxy that rotates accounts answers at once when the next one has no audio."""
+    for attempt in range(ACCOUNTS):
+        try:
+            return send(content, effort)
+        except Deaf as exc:
+            refused = exc
+            time.sleep(0.3 * attempt)
+    raise Unavailable("Ninguna cuenta del proveedor admite audio.") from refused
+
+
+def send(content, effort):
     url = endpoint()
     if os.getenv("OPENAI_API_KEY"):
         key = os.environ["OPENAI_API_KEY"]
@@ -165,6 +182,8 @@ def post(content, effort="low"):
         with urllib.request.build_opener(NoRedirect).open(req, timeout=150) as reply:
             obj = json.load(reply)
     except urllib.error.HTTPError as exc:
+        if exc.code == 400 and b"Audio input is not supported" in exc.read(8192):
+            raise Deaf("La cuenta no admite audio.") from exc
         if 400 <= exc.code < 500 and exc.code not in (408, 429):
             raise Unavailable(f"Astra no disponible (HTTP {exc.code}).") from exc
         if exc.code == 429:

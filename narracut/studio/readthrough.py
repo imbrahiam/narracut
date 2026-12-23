@@ -37,6 +37,7 @@ LISTEN, LISTEN_CONTEXT = 170, 25  # montage words per request of the last listen
 PAUSE = 0.35  # seconds; shorter gaps are not written in the transcript
 JOIN = 2.5  # seconds heard at each side of a join
 SURE = 95  # certainty from which the last listen's fixes are not queued for a person
+ROUGH = 3  # a join graded this bad is queued; one in eight of the joins people made gets a 2
 REVIEW_JOIN = 2.0  # seconds; doubts closer than this are one review
 KEY = "lectura"  # the key of these machine edits in Project.astra
 EFFORT = "medium"
@@ -281,7 +282,7 @@ class Reader:
                 break
         if best is None:  # nobody heard it
             return next(iter(ways), None), bool(ways)
-        return best[1], best[0] >= 2
+        return best[1], best[0] >= ROUGH
 
 
 def beside(spans, at, length, before):
@@ -452,6 +453,24 @@ def outstanding(p, words, split, fixes, rough, unread, guard):
             out.append((a, b, note))
     # A person already settled the rest.
     return [s for s in out if 2 * sum(b - a for a, b in outside([s[:2]], guard, 1)) > s[1] - s[0]]
+
+
+def run_local(p, model, features, log=print):
+    """The same edit without the cloud: `narracut.learning.reader` cuts what it is sure of
+    on top of the montage, and what it doubts is queued. Nothing is restored or listened to."""
+    from narracut.learning import reader
+
+    words, started = triage.words(p), time.time()
+    chance, manifest = reader.predict(model, features, Path(p.origin) / "palabras.json")
+    if len(chance) != len(words):
+        raise ValueError("El lector local no leyó las mismas palabras.")
+    limits, now, guard = manifest["thresholds"], heard_words(words, p.spans), human(p)
+    keep = respect(words, now & (chance < limits["cut"]), now, guard)
+    carry_out(p, words, keep, guard, lambda i, j: next(iter(placements(p, words, i, j)), None))
+    spots = outstanding(p, words, keep & (chance >= limits["doubt"]), [], [], [], guard)
+    log(f"lector local: {int((now & ~keep).sum())} palabras fuera, {len(spots)} dudas")
+    return spots, {"words": len(words), "kept": int(heard_words(words, p.spans).sum()), "local": limits,
+                   "seconds": round(time.time() - started)}
 
 
 def run(p, request=None, workers=5, log=print):

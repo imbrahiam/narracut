@@ -185,6 +185,25 @@ class ReadthroughTests(unittest.TestCase):
         spans = readthrough.simulated(p, listed, keep, [])
         self.assertTrue((readthrough.heard_words(listed, spans) == keep).all())
 
+    def test_the_local_reader_cuts_what_it_is_sure_of_and_queues_its_doubts(self):
+        from narracut.learning import reader
+
+        chance = np.array([1, 1, 0, 0, 0, 0.7, 0, 0, 0, 0])
+        with patch.object(reader, "predict", return_value=(chance, {"thresholds": {"cut": 0.99, "doubt": 0.5}})):
+            report = finalize.run(self.root, log=lambda m: None, decide=True, read=True, local=Path("lector"))
+        kept, p = self.heard()
+        self.assertEqual(kept, SPOKEN[2:])
+        self.assertEqual([p.queue[x["index"]][3] for x in report["open"]], ["duda entre cortar y dejar · ok"])
+
+    def test_reader_thresholds_leave_the_uncertain_middle(self):
+        from narracut.learning import reader
+
+        p = np.array([0.99, 0.98, 0.9, 0.8, 0.4, 0.3, 0.1])
+        y = np.array([1, 1, 0, 1, 1, 0, 0])
+        found = reader.thresholds(p, y, precision=0.95, recall=1.0)
+        self.assertEqual((found["cut"], found["doubt"]), (0.98, 0.4))
+        self.assertEqual(reader.blocks(np.array([-1, 0, 1, 0, 1, -1]), 2), [(1, 3), (3, 5)])
+
     def test_ranges_outside_the_window_are_clipped_or_dropped(self):
         self.assertEqual(readthrough.ranges([[0, 9, "x"]], 3, 5), [(3, 5)])
         self.assertEqual(readthrough.ranges([[0, 9]], 3, 5, clip=False), [])
